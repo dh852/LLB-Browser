@@ -40,6 +40,8 @@ data class WordPopup(
     val title: String = word,
     val translation: String? = null,
     val failed: Boolean = false,
+    /** Translated by the phone without looking at the sentence, and nothing better is coming. */
+    val rough: Boolean = false,
     val status: WordStatus? = null,
 )
 
@@ -83,6 +85,10 @@ class BrowserViewModel(
     var savedWords by mutableStateOf(emptyList<SavedWord>())
         private set
 
+    /** The words to mark on pages. */
+    var learningWords by mutableStateOf(findLearningWords())
+        private set
+
     private var wordJob: Job? = null
     private var explainJob: Job? = null
     private var explainAgain: () -> Unit = {}
@@ -106,6 +112,7 @@ class BrowserViewModel(
         settings.native = native
         val pair = LanguagePair(target, native)
         languages = pair
+        learningWords = findLearningWords()
         // Fetch the packs early so that the first tap is instant. A failure shows up on that tap.
         viewModelScope.launch { ignoringFailure { translator.prepare(pair) } }
     }
@@ -173,7 +180,9 @@ class BrowserViewModel(
             launch {
                 val quick = ignoringFailure { translator.translate(found.text, pair) }
                 popup = popup?.let {
-                    if (it.translation != null) it else it.copy(translation = quick, failed = quick == null && computer == null)
+                    if (it.translation != null) it else it.copy(
+                        translation = quick, failed = quick == null && computer == null, rough = computer == null,
+                    )
                 }
             }
             if (computer != null) {
@@ -182,7 +191,7 @@ class BrowserViewModel(
                     if (exact != null) {
                         it.copy(title = exact.dictionaryForm, translation = exact.translation, failed = false)
                     } else {
-                        it.copy(failed = it.translation == null)
+                        it.copy(failed = it.translation == null, rough = true)
                     }
                 }
             }
@@ -205,7 +214,11 @@ class BrowserViewModel(
             words.save(SavedWord(word.word, target, word.translation.orEmpty(), word.sentence, status))
             popup = word.copy(status = status)
         }
+        learningWords = findLearningWords()
     }
+
+    private fun findLearningWords(): List<String> = languages?.let { words.all(it.target) }.orEmpty()
+        .filter { it.status == WordStatus.LEARNING }.map { it.word }
 
     fun loadWords() {
         savedWords = languages?.let { words.all(it.target) }.orEmpty()
@@ -213,6 +226,7 @@ class BrowserViewModel(
 
     fun forget(word: SavedWord) {
         words.remove(word.word, word.language)
+        learningWords = findLearningWords()
         loadWords()
     }
 

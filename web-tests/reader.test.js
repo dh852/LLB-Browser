@@ -70,9 +70,13 @@ test('Japanese words are segmented and furigana is ignored', async () => {
   assert.equal(w.sentence, '私は日本語を勉強しています。');
 });
 
-test('taps on links, blank space and punctuation are left alone', async () => {
-  const page = await open('<p><a href="#x">Chapter two</a></p><p>Short.</p>');
-  assert.equal(await tap(page, 'Chapter'), null);
+test('words in links can be translated', async () => {
+  const page = await open('<nav><a href="#x">Chapter two</a></nav>');
+  assert.equal((await tap(page, 'Chapter')).text, 'Chapter');
+});
+
+test('taps on blank space and punctuation are left alone', async () => {
+  const page = await open('<p>Chapter two</p><p>Short.</p>');
   const blank = await page.evaluate(() => window.__reader.wordAt(0.9, 0.12, 'en'));
   assert.equal(blank, null);
   assert.equal(await page.evaluate(() => window.__reader.wordAt(0.5, 0.9, 'en')), null);
@@ -190,4 +194,37 @@ test('context around a word follows the word, not the furthest point read', asyn
   assert.match(text, /number2 /);
   assert.ok(text.length <= 600);
   assert.doesNotMatch(text, /number20 /);
+});
+
+/** Text of the marked words by the kind of background. */
+const marks = (page) => page.evaluate(() => ['light', 'dark'].map((on) =>
+  [...(CSS.highlights.get(`reader-learning-on-${on}`) || [])].map((r) =>
+    r.startContainer.data.slice(r.startOffset, r.endOffset))));
+const learn = (page, words, lang = 'en') =>
+  page.evaluate((w, l) => window.__reader.setLearning(w, l), words, lang);
+
+test('words being learned are marked as whole words in any letter case', async () => {
+  const page = await open(`<p>Stressed? "stressed", unstressed, stressed's. Don’t give up (yet).</p>
+    <div style="background:#222;color:#ddd">stressed again</div><script>"stressed"</script>`);
+  await learn(page, ['stressed', "don't", 'give up', '(']);
+  assert.deepEqual(await marks(page), [['Stressed', 'stressed', 'Don’t', 'give up'], ['stressed']]);
+  await learn(page, []);
+  assert.deepEqual(await marks(page), [[], []]);
+});
+
+test('words in Japanese are marked inside the running text', async () => {
+  const page = await open('<p>私は日本語を勉強しています。</p>');
+  await learn(page, ['勉強'], 'ja');
+  assert.deepEqual(await marks(page), [['勉強'], []]);
+});
+
+test('text that appears later is marked too, and nothing on the page moves', async () => {
+  const page = await open('<p id=a>I feel <b>stressed</b> today.</p>');
+  const width = () => page.evaluate(() => document.querySelector('b').getBoundingClientRect().width);
+  const before = await width();
+  await learn(page, ['stressed']);
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<p>So stressed.</p>'));
+  await settle();
+  assert.deepEqual(await marks(page), [['stressed', 'stressed'], []]);
+  assert.equal(await width(), before);
 });

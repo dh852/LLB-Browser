@@ -8,10 +8,10 @@
     <string name="start">Начать читать</string>
     <string name="address_hint">Адрес или поиск</string>
     <string name="empty_title">Открой книгу, фанфик или любую страницу</string>
-    <string name="empty_text">Введи адрес сверху. Нажимай на слова в тексте, чтобы перевести их.</string>
+    <string name="empty_text">Введи адрес сверху. Чтобы переводить слова, включи круглую кнопку в углу и нажимай на них.</string>
     <string name="menu">Меню</string>
     <string name="reload">Обновить</string>
-    <string name="translate_on_tap">Перевод по нажатию</string>
+    <string name="translate_on_tap">Переводить слова по нажатию</string>
     <string name="settings">Настройки</string>
     <string name="back">Назад</string>
     <string name="forward">Вперёд</string>
@@ -48,4 +48,17 @@
     <string name="error_no_model">Выбранной модели больше нет на компьютере. Выбери другую в настройках.</string>
     <string name="error_memory">Компьютеру не хватает памяти для этой модели. Закрой тяжёлые программы или выбери модель поменьше.</string>
     <string name="error_other">Не удалось получить ответ. Попробуй ещё раз.</string>
+    <string name="load_slow">Сайт не отвечает</string>
+    <string name="load_slow_text">За 20 секунд от него ничего не пришло. Проверь интернет. Ещё могут мешать VPN или антивирус, который проверяет сайты.</string>
+    <string name="load_not_found">Сайт не найден</string>
+    <string name="load_not_found_text">Проверь адрес и подключение к интернету.</string>
+    <string name="load_no_connection">Не удалось подключиться к сайту</string>
+    <string name="load_no_connection_text">Проверь интернет и попробуй ещё раз. Ещё могут мешать VPN или антивирус, который проверяет сайты.</string>
+    <string name="load_insecure">Небезопасное соединение</string>
+    <string name="load_insecure_text">Не удалось проверить сертификат безопасности сайта, поэтому страница не открыта.</string>
+    <string name="load_failed">Страница не открылась</string>
+    <string name="load_wait">Подождать ещё</string>
+    <string name="stop_loading">Остановить загрузку</string>
+    <string name="clear_address">Стереть адрес</string>
+    <string name="rough_translation">Примерно: без компьютера перевод не учитывает фразу</string>
 </resources>

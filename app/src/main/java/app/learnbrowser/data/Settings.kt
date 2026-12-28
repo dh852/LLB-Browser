@@ -17,7 +17,7 @@ class Settings(context: Context) {
         set(value) = prefs.edit { putString("native", value.code) }
 
     var translateOnTap: Boolean
-        get() = prefs.getBoolean("translate_on_tap", true)
+        get() = prefs.getBoolean("translate_on_tap", false)
         set(value) = prefs.edit { putBoolean("translate_on_tap", value) }
 
     /** Page to reopen after a restart, so a book continues where it was left. */

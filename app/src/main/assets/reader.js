@@ -3,6 +3,7 @@
  *   - which word is under this point (tap on Android, hover on desktop)
  *   - what is selected
  *   - which text of the page the user has already seen
+ * It also marks the words the user is learning.
  *
  * The core has no Android dependency, so the desktop version can reuse it as is.
  * The app only ever calls in; the page has no way to call the app.
@@ -18,8 +19,8 @@
   const DWELL_MS = 700;
   const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'TEXTAREA', 'SELECT', 'BUTTON',
     'NAV', 'SVG', 'RT', 'RP', 'IFRAME', 'CANVAS', 'VIDEO', 'AUDIO', 'OBJECT']);
-  const INTERACTIVE = 'a[href],button,input,textarea,select,label,summary,video,audio,' +
-    '[contenteditable=""],[contenteditable="true"],[role="button"],[role="link"],[role="tab"],[role="menuitem"]';
+  /** Places without words to translate. Links do have them. */
+  const NOT_TEXT = 'input,textarea,select,video,audio,[contenteditable=""],[contenteditable="true"]';
 
   /** Where the last tapped or selected text starts; explanations take context around it. */
   let anchor = null;
@@ -238,17 +239,80 @@
     return r && { node: r.startContainer, offset: r.startOffset };
   }
 
+  // Highlights cannot change the font weight, so bold is drawn as a second copy of the letters
+  // half a pixel aside. The text keeps its width and the page does not move.
+  const STYLES = `
+    ::highlight(reader-learning-on-light){color:#b84300;text-shadow:.5px 0 #b84300,-.2px 0 #b84300}
+    ::highlight(reader-learning-on-dark){color:#ffa033;text-shadow:.5px 0 #ffa033,-.2px 0 #ffa033}
+    ::highlight(reader-word){background-color:rgba(150,110,200,.45)}`;
   let highlightReady = false;
-  function highlight(range) {
+  function setHighlight(name, ranges) {
     if (!window.CSS || !CSS.highlights || !window.Highlight) return;
     if (!highlightReady) {
       const sheet = new CSSStyleSheet();
-      sheet.replaceSync('::highlight(reader-word){background-color:rgba(150,110,200,.45)}');
+      sheet.replaceSync(STYLES);
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
       highlightReady = true;
     }
-    if (range) CSS.highlights.set('reader-word', new Highlight(range));
-    else CSS.highlights.delete('reader-word');
+    const marks = new Highlight();
+    for (const r of ranges) marks.add(r);
+    CSS.highlights.set(name, marks);
+  }
+  const highlight = (range) => setHighlight('reader-word', range ? [range] : []);
+
+  /** Finds the words being learned, or null when there are none. */
+  let learning = null;
+  let learningTimer = 0;
+  const observer = new MutationObserver(() => {
+    // Not restarted by every change: a page that never rests must still get its marks.
+    if (!learningTimer) learningTimer = setTimeout(markLearning, 300);
+  });
+
+  /** Marks these words everywhere on the page, also in text that appears later. */
+  function setLearning(words, lang) {
+    const escaped = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/['’]/g, "['’]"));
+    // Longer ones first, so that a word does not hide a phrase that starts with it.
+    const any = escaped.sort((a, b) => b.length - a.length).join('|');
+    const letter = '[\\p{L}\\p{M}\\p{N}]';
+    learning = !words.length ? null : /^(ja|zh|ko|th)/.test(lang)
+      ? new RegExp(any, 'giu')
+      : new RegExp(`(?<!${letter}['’]?)(?:${any})(?!['’]?${letter})`, 'giu');
+    observer.disconnect();
+    if (learning && document.body) {
+      observer.observe(document.body, { childList: true, characterData: true, subtree: true });
+    }
+    markLearning();
+  }
+
+  function markLearning() {
+    clearTimeout(learningTimer);
+    learningTimer = 0;
+    const onLight = [];
+    const onDark = [];
+    if (learning && document.body) {
+      const lightText = new Map();
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (n) =>
+        n.nodeType === Node.TEXT_NODE ? NodeFilter.FILTER_ACCEPT
+          : SKIP.has(n.tagName.toUpperCase()) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        for (const m of node.data.matchAll(learning)) {
+          const el = node.parentElement;
+          if (!lightText.has(el)) lightText.set(el, isLight(getComputedStyle(el).color));
+          (lightText.get(el) ? onDark : onLight).push(new StaticRange({
+            startContainer: node, startOffset: m.index, endContainer: node, endOffset: m.index + m[0].length,
+          }));
+        }
+      }
+    }
+    setHighlight('reader-learning-on-light', onLight);
+    setHighlight('reader-learning-on-dark', onDark);
+  }
+
+  /** Light text means a dark background, even when the background is a picture. */
+  function isLight(color) {
+    const [r, g, b] = (color.match(/[\d.]+/g) || [0, 0, 0]).map(Number);
+    return 0.3 * r + 0.59 * g + 0.11 * b > 140;
   }
 
   /** Word under a point given as fractions of the screen, or null. */
@@ -257,7 +321,7 @@
     const x = v.left + fx * v.width;
     const y = v.top + fy * v.height;
     const el = document.elementFromPoint(x, y);
-    if (!el || el.closest(INTERACTIVE)) return null;
+    if (!el || el.closest(NOT_TEXT)) return null;
     const caret = caretAt(x, y);
     if (!caret || caret.node.nodeType !== Node.TEXT_NODE) return null;
     const pass = newPass();
@@ -340,6 +404,6 @@
   onMove();
 
   Object.defineProperty(window, '__reader', {
-    value: Object.freeze({ wordAt, selection, seenText, seenAround, clear: () => highlight(null) }),
+    value: Object.freeze({ wordAt, selection, seenText, seenAround, setLearning, clear: () => highlight(null) }),
   });
 })();

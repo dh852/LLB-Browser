@@ -10,11 +10,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -42,6 +43,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -52,6 +56,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import app.learnbrowser.BrowserViewModel
 import app.learnbrowser.R
 import app.learnbrowser.Screen
+import app.learnbrowser.web.LoadProblem
 import app.learnbrowser.web.PageState
 import app.learnbrowser.web.ReaderWebView
 import app.learnbrowser.web.addressToUrl
@@ -78,6 +83,7 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
     var canGoForward by remember { mutableStateOf(false) }
     var progress by remember { mutableIntStateOf(100) }
 
+    var loadProblem by remember { mutableStateOf<LoadProblem?>(null) }
     var crashes by remember { mutableIntStateOf(0) }
 
     val context = LocalContext.current
@@ -87,11 +93,10 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
             context,
             object : ReaderWebView.Listener {
                 override fun onTap(x: Float, y: Float) {
-                    scope.launch {
-                        val language = model.languages?.target?.code
-                        val word = if (model.translateOnTap && language != null) view.wordAt(x, y, language) else null
-                        if (word != null) model.openPopup(word) else model.closePopup()
-                    }
+                    // The first tap outside the pop-up only closes it.
+                    if (model.popup != null) return model.closePopup()
+                    val language = model.languages?.target?.code ?: return
+                    scope.launch { view.wordAt(x, y, language)?.let(model::openPopup) }
                 }
 
                 override fun onMoved() {
@@ -117,7 +122,12 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                     progress = percent
                 }
 
+                override fun onLoadProblem(problem: LoadProblem?) {
+                    loadProblem = problem
+                }
+
                 override fun onPageCrashed() {
+                    loadProblem = null
                     model.closePopup()
                     url = ""
                     canGoBack = false
@@ -130,13 +140,17 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
         view
     }
     DisposableEffect(web) { onDispose { web.destroy() } }
+    LaunchedEffect(web, model.translateOnTap) { web.translating = model.translateOnTap }
+    LaunchedEffect(web, model.learningWords) {
+        model.languages?.let { web.setLearning(model.learningWords, it.target.code) }
+    }
     LaunchedEffect(model.popup == null) { if (model.popup == null) web.clearHighlight() }
     // Opens the last page again after a restart. After one crash the page gets a second chance,
     // then the start screen is shown, so that a broken page cannot crash in a loop.
-    LaunchedEffect(web) { if (linkToOpen == null && crashes < 2) model.lastUrl?.let(web::loadUrl) }
+    LaunchedEffect(web) { if (linkToOpen == null && crashes < 2) model.lastUrl?.let(web::open) }
     LaunchedEffect(linkToOpen) {
         if (linkToOpen != null) {
-            web.loadUrl(linkToOpen)
+            web.open(linkToOpen)
             onLinkOpened()
         }
     }
@@ -147,13 +161,25 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding()) {
             Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                AddressField(url, Modifier.weight(1f)) { web.loadUrl(it) }
-                BrowserMenu(model, onReload = web::reload)
+                AddressField(
+                    url, Modifier.weight(1f), loading = progress < 100,
+                    onGo = web::open,
+                    onStop = { web.stop(); progress = 100 },
+                    onReload = { loadProblem?.let { web.loadUrl(it.url) } ?: web.reload() },
+                )
+                BrowserMenu(model)
             }
             if (progress < 100) LinearProgressIndicator({ progress / 100f }, Modifier.fillMaxWidth())
             Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                 key(web) { AndroidView({ web }, Modifier.fillMaxSize()) }
-                if (url.isEmpty()) EmptyPage()
+                if (url.isEmpty()) {
+                    EmptyPage()
+                } else {
+                    TranslateButton(model.translateOnTap, Modifier.align(Alignment.BottomEnd), model::toggleTranslateOnTap)
+                }
+                loadProblem?.let {
+                    LoadProblemView(it, Modifier.align(Alignment.BottomCenter), web::loadUrl, web::keepWaiting)
+                }
                 model.popup?.let { popup ->
                     WordPopupCard(popup, model::mark) {
                         scope.launch { model.explain(popup.word, popup.sentence, web.seenAround(model.contextLimit(EXPLAIN_CONTEXT))) }
@@ -189,7 +215,14 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
 }
 
 @Composable
-private fun AddressField(url: String, modifier: Modifier, onGo: (String) -> Unit) {
+private fun AddressField(
+    url: String,
+    modifier: Modifier,
+    loading: Boolean,
+    onGo: (String) -> Unit,
+    onStop: () -> Unit,
+    onReload: () -> Unit,
+) {
     val focus = LocalFocusManager.current
     var value by remember { mutableStateOf(TextFieldValue()) }
     var editing by remember { mutableStateOf(false) }
@@ -201,6 +234,15 @@ private fun AddressField(url: String, modifier: Modifier, onGo: (String) -> Unit
         onValueChange = { value = it },
         modifier = modifier.onFocusChanged { editing = it.isFocused },
         placeholder = { Text(stringResource(R.string.address_hint), maxLines = 1) },
+        trailingIcon = {
+            when {
+                editing -> if (value.text.isNotEmpty()) {
+                    BarButton(R.drawable.ic_close, R.string.clear_address) { value = TextFieldValue() }
+                }
+                loading -> BarButton(R.drawable.ic_close, R.string.stop_loading, onClick = onStop)
+                url.isNotEmpty() -> BarButton(R.drawable.ic_reload, R.string.reload, onClick = onReload)
+            }
+        },
         singleLine = true,
         shape = MaterialTheme.shapes.extraLarge,
         colors = TextFieldDefaults.colors(
@@ -215,20 +257,27 @@ private fun AddressField(url: String, modifier: Modifier, onGo: (String) -> Unit
 }
 
 @Composable
-private fun BrowserMenu(model: BrowserViewModel, onReload: () -> Unit) {
+private fun BrowserMenu(model: BrowserViewModel) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton({ open = true }) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.menu)) }
         DropdownMenu(open, { open = false }) {
-            DropdownMenuItem({ Text(stringResource(R.string.reload)) }, { open = false; onReload() })
-            DropdownMenuItem(
-                { Text(stringResource(R.string.translate_on_tap)) },
-                { open = false; model.toggleTranslateOnTap() },
-                trailingIcon = { Checkbox(model.translateOnTap, onCheckedChange = null) },
-            )
             DropdownMenuItem({ Text(stringResource(R.string.settings)) }, { open = false; model.openSettings() })
         }
     }
+}
+
+/** Switches between browsing and translating. Filled with colour while taps translate. */
+@Composable
+private fun TranslateButton(on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    FloatingActionButton(
+        onClick,
+        modifier.padding(16.dp).semantics { toggleableState = ToggleableState(on) },
+        shape = CircleShape,
+        containerColor = if (on) colors.primary else colors.surfaceContainerHighest,
+        contentColor = if (on) colors.onPrimary else colors.onSurfaceVariant,
+    ) { Icon(painterResource(R.drawable.ic_translate), stringResource(R.string.translate_on_tap)) }
 }
 
 @Composable

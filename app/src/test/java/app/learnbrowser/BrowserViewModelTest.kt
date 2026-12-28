@@ -77,16 +77,20 @@ class BrowserViewModelTest {
         val model = ready()
         model.openPopup(word)
         assertEquals("напряжённый", model.popup?.translation)
+        assertTrue("no computer looked at the sentence", model.popup!!.rough)
         model.mark(WordStatus.LEARNING)
         model.closePopup()
         model.openPopup(word.copy(text = "stressed"))
         assertEquals(WordStatus.LEARNING, model.popup?.status)
         model.loadWords()
         assertEquals(listOf("stressed"), model.savedWords.map { it.word })
+        assertEquals(listOf("stressed"), model.learningWords)
+        assertEquals(listOf("stressed"), ready().learningWords)
         model.mark(WordStatus.LEARNING)
         assertNull(model.popup?.status)
         model.loadWords()
         assertTrue(model.savedWords.isEmpty())
+        assertTrue(model.learningWords.isEmpty())
     }
 
     @Test

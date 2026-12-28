@@ -7,20 +7,28 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.graphics.RectF
+import android.net.Uri
+import android.net.http.SslError
+import android.os.Handler
+import android.os.Looper
 import android.view.ActionMode
 import android.view.GestureDetector
 import android.view.Menu
 import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
+import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import app.learnbrowser.R
 import app.learnbrowser.ai.PageContext
 import kotlinx.coroutines.suspendCancellableCoroutine
+import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.coroutines.resume
 
@@ -31,17 +39,21 @@ data class PageState(val url: String, val canGoBack: Boolean, val canGoForward: 
 
 /**
  * The page. The app asks it questions through reader.js; the page itself gets no way
- * to call the app, so a hostile site cannot spend the user's AI budget or read their words.
+ * to call the app, so a hostile site cannot spend the user's AI budget. The words being learned
+ * are the one thing a site could find out, because they are marked inside the page.
  */
 @SuppressLint("SetJavaScriptEnabled", "ViewConstructor")
 class ReaderWebView(context: Context, private val listener: Listener) : WebView(context) {
     interface Listener {
-        /** A tap that is not on a link or button, in fractions of the visible area. */
+        /** A tap while [translating], in fractions of the visible area. The page does not get it. */
         fun onTap(x: Float, y: Float)
         fun onMoved()
         fun onExplainSelection()
         fun onPageChanged(page: PageState)
         fun onProgress(percent: Int)
+
+        /** The page does not open, or with null: it does now, or another one is being opened. */
+        fun onLoadProblem(problem: LoadProblem?)
 
         /** The page's process died, for example for lack of memory. This view is no longer usable. */
         fun onPageCrashed()
@@ -49,11 +61,59 @@ class ReaderWebView(context: Context, private val listener: Listener) : WebView(
 
     private val readerScript = context.assets.open("reader.js").bufferedReader().use { it.readText() }
 
+    /** The page being opened, until its first content arrives. */
+    private var awaited: String? = null
+
+    /** The address without "www." that did not answer, while the one with "www." is tried. */
+    private var switchedFrom: String? = null
+
+    /** All such addresses. Going back to them would only lead forward again. */
+    private val unanswered = mutableSetOf<String>()
+    private var problem: LoadProblem? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            listener.onLoadProblem(value)
+        }
+    private val timer = Handler(Looper.getMainLooper())
+    private val onSilence = Runnable {
+        val url = awaited
+        // Progress is complete without any content when, for example, the link was a file.
+        if (url != null && progress < 100 && !switchToWww(url)) {
+            problem = LoadProblem(switchedFrom ?: url, LoadProblem.Kind.SLOW)
+        }
+    }
+
+    private var learning = "[], \"\""
+
+    /** Marks these words on this page and the next ones. */
+    fun setLearning(words: List<String>, languageCode: String) {
+        learning = "${JSONArray(words)}, ${JSONObject.quote(languageCode)}"
+        markLearning()
+    }
+
+    private fun markLearning() = evaluateJavascript("window.__reader && __reader.setLearning($learning)", null)
+
+    private fun startReader() {
+        evaluateJavascript(readerScript, null)
+        markLearning()
+    }
+
+    /** Taps go to [Listener.onTap] and do not press links and buttons. */
+    var translating = false
+
+    /** The selection menu is open; a tap then goes to the page, which ends the selection. */
+    private var selecting = false
+    private var tapTaken = false
+
     private val gestures = GestureDetector(
         context,
         object : GestureDetector.SimpleOnGestureListener() {
-            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-                if (width > 0 && height > 0) listener.onTap(e.x / width, e.y / height)
+            override fun onSingleTapUp(e: MotionEvent): Boolean {
+                if (translating && !selecting && width > 0 && height > 0) {
+                    tapTaken = true
+                    listener.onTap(e.x / width, e.y / height)
+                }
                 return false
             }
 
@@ -62,7 +122,10 @@ class ReaderWebView(context: Context, private val listener: Listener) : WebView(
                 return false
             }
         },
-    )
+    ).apply {
+        // The second tap of a quick pair is a tap like any other.
+        setOnDoubleTapListener(null)
+    }
 
     init {
         settings.apply {
@@ -75,10 +138,123 @@ class ReaderWebView(context: Context, private val listener: Listener) : WebView(
             allowFileAccess = false
             allowContentAccess = false
         }
+        // Human checks such as Cloudflare's, common on fanfiction sites, do not pass without these.
+        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
         webViewClient = Client()
         webChromeClient = object : WebChromeClient() {
-            override fun onProgressChanged(view: WebView, newProgress: Int) = listener.onProgress(newProgress)
+            override fun onProgressChanged(view: WebView, newProgress: Int) {
+                listener.onProgress(newProgress)
+                if (newProgress == 100) clearSlow()
+            }
         }
+    }
+
+    /** Opens an address that comes from outside the current page, in its mobile version if it has one. */
+    fun open(url: String) = loadUrl(mobileVersion(url))
+
+    override fun loadUrl(url: String) {
+        await(url)
+        super.loadUrl(url)
+    }
+
+    override fun reload() {
+        await(url.orEmpty())
+        super.reload()
+    }
+
+    override fun canGoBack() = canGoBackOrForward(historyStep(-1))
+
+    override fun canGoForward() = canGoBackOrForward(historyStep(1))
+
+    override fun goBack() = move(historyStep(-1))
+
+    override fun goForward() = move(historyStep(1))
+
+    /** Stops opening the page. What was on the screen before stays there. */
+    fun stop() {
+        stopLoading()
+        awaited = null
+        switchedFrom = null
+        problem = null
+        timer.removeCallbacks(onSilence)
+        notifyChanged()
+    }
+
+    override fun destroy() {
+        timer.removeCallbacks(onSilence)
+        super.destroy()
+    }
+
+    /** Hides the message about a slow site and gives the site the same time again. */
+    fun keepWaiting() {
+        awaited?.let { await(it, switchedFrom) }
+    }
+
+    private fun move(steps: Int) {
+        if (!canGoBackOrForward(steps)) return
+        val history = copyBackForwardList()
+        await(history.getItemAtIndex(history.currentIndex + steps).url)
+        goBackOrForward(steps)
+    }
+
+    /** How far to go in [direction], -1 or 1, without stopping at [unanswered] addresses. */
+    private fun historyStep(direction: Int): Int {
+        val history = copyBackForwardList()
+        var index = history.currentIndex + direction
+        while (index in 0 until history.size && history.getItemAtIndex(index).url in unanswered) index += direction
+        return index - history.currentIndex
+    }
+
+    private fun await(url: String, switchedFrom: String? = null) {
+        problem = null
+        awaited = url
+        this.switchedFrom = switchedFrom
+        timer.removeCallbacks(onSilence)
+        val canSwitch = switchedFrom == null && withWww(url) != null
+        timer.postDelayed(onSilence, if (canSwitch) SWITCH_MS else SLOW_MS)
+    }
+
+    /** Some sites, such as fanfiction.net, answer only at the address with "www.". */
+    private fun switchToWww(url: String): Boolean {
+        if (switchedFrom != null) return false
+        val other = withWww(url) ?: return false
+        unanswered += url
+        await(other, switchedFrom = url)
+        super.loadUrl(other)
+        return true
+    }
+
+    /**
+     * The system's error page for the address that was given up on may appear after the switch
+     * and cancel it, so the new address is opened once more.
+     */
+    private fun retryAfterErrorPage(url: String): Boolean {
+        if (url != switchedFrom) return false
+        awaited?.let { super.loadUrl(it) }
+        return true
+    }
+
+    private fun arrived(url: String) {
+        if (retryAfterErrorPage(url)) return
+        unanswered -= url
+        awaited = null
+        switchedFrom = null
+        timer.removeCallbacks(onSilence)
+        clearSlow()
+    }
+
+    private fun clearSlow() {
+        if (problem?.kind == LoadProblem.Kind.SLOW) problem = null
+    }
+
+    private fun failed(url: String, kind: LoadProblem.Kind) {
+        // A late answer about the address that was given up on.
+        if (url == switchedFrom) return
+        if (switchToWww(url)) return
+        problem = LoadProblem(switchedFrom ?: url, kind)
+        awaited = null
+        switchedFrom = null
+        timer.removeCallbacks(onSilence)
     }
 
     private fun notifyChanged() =
@@ -86,8 +262,12 @@ class ReaderWebView(context: Context, private val listener: Listener) : WebView(
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        tapTaken = false
         gestures.onTouchEvent(event)
-        return super.onTouchEvent(event)
+        if (!tapTaken) return super.onTouchEvent(event)
+        // The page has seen the finger go down. Cancelling is how it learns that this is not a click.
+        val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
+        return super.onTouchEvent(cancel).also { cancel.recycle() }
     }
 
     override fun startActionMode(callback: ActionMode.Callback, type: Int): ActionMode? =
@@ -133,7 +313,18 @@ class ReaderWebView(context: Context, private val listener: Listener) : WebView(
     private inner class Client : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val scheme = request.url.scheme?.lowercase()
-            if (scheme == "http" || scheme == "https") return false
+            if (scheme == "http" || scheme == "https") {
+                if (!request.isForMainFrame) return false
+                val url = request.url.toString()
+                val mobile = mobileVersion(url)
+                // Within one site the choice between its versions is left to the reader.
+                if (mobile != url && !sameSite(view.url, url)) {
+                    loadUrl(mobile)
+                    return true
+                }
+                await(url)
+                return false
+            }
             // Only harmless schemes leave the browser, and only after a tap.
             if (request.hasGesture() && scheme in EXTERNAL_SCHEMES) {
                 try {
@@ -144,6 +335,17 @@ class ReaderWebView(context: Context, private val listener: Listener) : WebView(
             return true
         }
 
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (request.isForMainFrame) failed(request.url.toString(), problemKind(error.errorCode))
+        }
+
+        override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+            handler.cancel()
+            // The system does not say whether this was the page itself or something on it.
+            val page = awaited ?: return
+            if (Uri.parse(page).host == Uri.parse(error.url).host) failed(page, LoadProblem.Kind.INSECURE)
+        }
+
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             // Without this the system closes the whole app.
             listener.onPageCrashed()
@@ -152,19 +354,29 @@ class ReaderWebView(context: Context, private val listener: Listener) : WebView(
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) = notifyChanged()
 
-        override fun onPageCommitVisible(view: WebView, url: String) = evaluateJavascript(readerScript, null)
+        override fun onPageCommitVisible(view: WebView, url: String) {
+            arrived(url)
+            startReader()
+        }
 
         override fun onPageFinished(view: WebView, url: String) {
-            evaluateJavascript(readerScript, null)
+            retryAfterErrorPage(url)
+            startReader()
             notifyChanged()
         }
 
-        override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) = notifyChanged()
+        override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+            arrived(url)
+            notifyChanged()
+        }
     }
 
     /** The system selection menu with "Explain" added as its first item. */
     private inner class WithExplain(private val original: ActionMode.Callback) : ActionMode.Callback2() {
-        override fun onCreateActionMode(mode: ActionMode, menu: Menu) = original.onCreateActionMode(mode, menu)
+        override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+            selecting = original.onCreateActionMode(mode, menu)
+            return selecting
+        }
 
         override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
             val changed = original.onPrepareActionMode(mode, menu)
@@ -182,7 +394,10 @@ class ReaderWebView(context: Context, private val listener: Listener) : WebView(
             return true
         }
 
-        override fun onDestroyActionMode(mode: ActionMode) = original.onDestroyActionMode(mode)
+        override fun onDestroyActionMode(mode: ActionMode) {
+            selecting = false
+            original.onDestroyActionMode(mode)
+        }
 
         override fun onGetContentRect(mode: ActionMode, view: View, outRect: Rect) {
             if (original is ActionMode.Callback2) {
@@ -194,6 +409,10 @@ class ReaderWebView(context: Context, private val listener: Listener) : WebView(
     }
 
     private companion object {
+        const val SLOW_MS = 20_000L
+
+        /** How long an address without "www." may stay silent before the one with it is tried. */
+        const val SWITCH_MS = 8_000L
         val EXTERNAL_SCHEMES = setOf("mailto", "tel", "sms", "market")
     }
 }
