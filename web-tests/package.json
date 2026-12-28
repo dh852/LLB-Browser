@@ -1,0 +1,6 @@
+{
+  "name": "reader-core-tests",
+  "private": true,
+  "scripts": { "test": "node --test" },
+  "devDependencies": { "puppeteer-core": "^24.0.0" }
+}

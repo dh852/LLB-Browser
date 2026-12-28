@@ -1,0 +1,124 @@
+package app.learnbrowser.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.learnbrowser.R
+import app.learnbrowser.WordPopup
+import app.learnbrowser.data.WordStatus
+import kotlin.math.roundToInt
+
+private val Card = Color(0xFF2B2D31)
+private val CardBorder = Color(0xFF45484F)
+private val ButtonFill = Color(0xFF45474D)
+private val KnownColor = Color(0xFF9BE8B4)
+private val LearningColor = Color(0xFFF5A524)
+
+/** The dark card next to the tapped word: above it, or below when there is no room above. */
+@Composable
+fun WordPopupCard(popup: WordPopup, onMark: (WordStatus) -> Unit, onExplain: () -> Unit) {
+    Layout(content = { CardContent(popup, onMark, onExplain) }, modifier = Modifier.fillMaxSize()) { measurables, bounds ->
+        val margin = 8.dp.roundToPx()
+        val card = measurables.single().measure(
+            bounds.copy(minWidth = 0, minHeight = 0, maxWidth = (bounds.maxWidth - 2 * margin).coerceAtLeast(0)),
+        )
+        val center = (popup.rect.centerX() * bounds.maxWidth).roundToInt()
+        val x = (center - card.width / 2).coerceIn(margin, (bounds.maxWidth - card.width - margin).coerceAtLeast(margin))
+        val above = (popup.rect.top * bounds.maxHeight).roundToInt() - card.height - margin
+        val below = (popup.rect.bottom * bounds.maxHeight).roundToInt() + margin
+        layout(bounds.maxWidth, bounds.maxHeight) { card.place(x, if (above >= 0) above else below) }
+    }
+}
+
+@Composable
+private fun CardContent(popup: WordPopup, onMark: (WordStatus) -> Unit, onExplain: () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    Column(
+        Modifier
+            .shadow(8.dp, shape)
+            .background(Card, shape)
+            .border(1.dp, CardBorder, shape)
+            .clickable(enabled = false) {}
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .widthIn(min = 140.dp, max = 300.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(popup.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, textAlign = TextAlign.Center)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val dot = when (popup.status) {
+                WordStatus.KNOWN -> KnownColor
+                WordStatus.LEARNING -> LearningColor
+                null -> null
+            }
+            if (dot != null) Box(Modifier.size(8.dp).background(dot, CircleShape))
+            when {
+                popup.translation != null -> Text(popup.translation, color = Color.White, fontSize = 20.sp, textAlign = TextAlign.Center)
+                popup.failed -> Text(
+                    stringResource(R.string.translation_failed),
+                    color = Color(0xFFFFB4AB), fontSize = 14.sp, textAlign = TextAlign.Center,
+                )
+                else -> CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            CardButton(R.drawable.ic_check, R.string.mark_known, KnownColor, popup.status == WordStatus.KNOWN) {
+                onMark(WordStatus.KNOWN)
+            }
+            CardButton(R.drawable.ic_book, R.string.mark_learning, LearningColor, popup.status == WordStatus.LEARNING) {
+                onMark(WordStatus.LEARNING)
+            }
+            CardButton(R.drawable.ic_sparkle, R.string.explain, Color(0xFFCDB0EA), selected = false, onClick = onExplain)
+        }
+    }
+}
+
+@Composable
+private fun CardButton(icon: Int, label: Int, tint: Color, selected: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        Modifier
+            .clip(shape)
+            .background(if (selected) tint else ButtonFill)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { this.selected = selected }
+            .widthIn(min = 52.dp)
+            .heightIn(min = 44.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painterResource(icon), stringResource(label),
+            tint = if (selected) Card else tint, modifier = Modifier.size(24.dp),
+        )
+    }
+}
