@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.learnbrowser.R
+import app.learnbrowser.books.BookPages
 import app.learnbrowser.web.addressToUrl
 import app.learnbrowser.web.displayAddress
 
@@ -58,6 +59,7 @@ private val BarShape = RoundedCornerShape(24.dp)
 @Composable
 fun AddressLabel(
     url: String,
+    title: String,
     loading: Boolean,
     modifier: Modifier,
     onEdit: () -> Unit,
@@ -72,7 +74,7 @@ fun AddressLabel(
             .combinedClickable(
                 onClickLabel = stringResource(R.string.address_hint),
                 onLongClickLabel = stringResource(R.string.copy_link),
-                onLongClick = if (url.isEmpty()) null else ({ copyLink(context, url) }),
+                onLongClick = if (url.isEmpty() || BookPages.isBook(url)) null else ({ copyLink(context, url) }),
                 onClick = onEdit,
             )
             .padding(start = 20.dp),
@@ -80,6 +82,8 @@ fun AddressLabel(
     ) {
         if (url.isEmpty()) {
             Text(stringResource(R.string.address_hint), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        } else if (BookPages.isBook(url)) {
+            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
         } else {
             val (host, rest) = displayAddress(url)
             Text(

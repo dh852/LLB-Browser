@@ -22,6 +22,9 @@
   /** Places without words to translate. Links do have them. */
   const NOT_TEXT = 'input,textarea,select,video,audio,[contenteditable=""],[contenteditable="true"]';
 
+  const LETTER = '[\\p{L}\\p{M}\\p{N}]';
+  const WORD = new RegExp(`${LETTER}+(?:['’]${LETTER}+)*`, 'u');
+
   /** Where the last tapped or selected text starts; explanations take context around it. */
   let anchor = null;
 
@@ -263,7 +266,7 @@
   }
   const highlight = (range) => setHighlight('reader-word', range ? [range] : []);
 
-  /** Finds the words being learned, or null when there are none. */
+  /** What is being learned, or null when there is nothing. */
   let learning = null;
   let learningTimer = 0;
   const observer = new MutationObserver(() => {
@@ -271,15 +274,48 @@
     if (!learningTimer) learningTimer = setTimeout(markLearning, 300);
   });
 
-  /** Marks these words everywhere on the page, also in text that appears later. */
+  const plain = (word, lang) => word.replace(/’/g, "'").toLocaleLowerCase(lang);
+
+  /**
+   * Marks these words everywhere on the page, also in text that appears later. Each is
+   * { word, base }: as it was saved, and its dictionary form if that is known and is one word.
+   * Other forms are found with the help of forms/<language>.js where there is such a file.
+   */
   function setLearning(words, lang) {
-    const escaped = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/['’]/g, "['’]"));
+    const dense = /^(ja|zh|ko|th)/.test(lang);
+    const forms = window.__readerForms && window.__readerForms.lang === lang ? window.__readerForms : null;
+    const byText = new Map();
+    const byKey = new Map();
+    const phrases = [];
+    const isOneWord = new RegExp(`^${WORD.source}$`, 'u');
+    for (const { word, base } of words) {
+      const text = plain(word, lang);
+      byText.set(text, word);
+      if (dense || !isOneWord.test(text)) { phrases.push(word); continue; }
+      if (!forms) continue;
+      // Without the dictionary form "left" may be "left" or "leave", so both are marked.
+      const keys = base ? [forms.base(plain(base, lang))] : forms.keys(text);
+      for (const key of keys) if (!byKey.has(key)) byKey.set(key, word);
+    }
     // Longer ones first, so that a word does not hide a phrase that starts with it.
-    const any = escaped.sort((a, b) => b.length - a.length).join('|');
-    const letter = '[\\p{L}\\p{M}\\p{N}]';
-    learning = !words.length ? null : /^(ja|zh|ko|th)/.test(lang)
-      ? new RegExp(any, 'giu')
-      : new RegExp(`(?<!${letter}['’]?)(?:${any})(?!['’]?${letter})`, 'giu');
+    const any = phrases.sort((a, b) => b.length - a.length)
+      .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/['’]/g, "['’]")).join('|');
+    const found = new Map();
+    learning = !words.length ? null : {
+      phrases: !any ? null : dense ? new RegExp(any, 'giu')
+        : new RegExp(`(?<!${LETTER}['’]?)(?:${any})(?!['’]?${LETTER})`, 'giu'),
+      words: dense || byText.size === phrases.length ? null : new RegExp(WORD.source, 'gu'),
+      /** The saved word that this one is a form of, or null. */
+      find(word) {
+        let saved = found.get(word);
+        if (saved === undefined) {
+          const text = plain(word, lang);
+          saved = byText.get(text) || (forms && forms.keys(text).map((k) => byKey.get(k)).find(Boolean)) || null;
+          found.set(word, saved);
+        }
+        return saved;
+      },
+    };
     observer.disconnect();
     if (learning && document.body) {
       observer.observe(document.body, { childList: true, characterData: true, subtree: true });
@@ -297,7 +333,11 @@
       const walker = readableText();
       while (walker.nextNode()) {
         const node = walker.currentNode;
-        for (const m of node.data.matchAll(learning)) {
+        const matches = learning.phrases ? [...node.data.matchAll(learning.phrases)] : [];
+        if (learning.words) {
+          for (const m of node.data.matchAll(learning.words)) if (learning.find(m[0])) matches.push(m);
+        }
+        for (const m of matches) {
           const el = node.parentElement;
           if (!lightText.has(el)) lightText.set(el, isLight(getComputedStyle(el).color));
           (lightText.get(el) ? onDark : onLight).push(new StaticRange({
@@ -397,6 +437,13 @@
     }
   }
 
+  /** Address of the app's own link (to the next chapter of a book) at a point, or null. */
+  function linkAt(fx, fy) {
+    const el = document.elementFromPoint(...toPage(fx, fy));
+    const link = el && el.closest('a[data-reader-link]');
+    return link ? { href: link.href } : null;
+  }
+
   /** Word under a point given as fractions of the screen, or null. */
   function wordAt(fx, fy, lang) {
     const [x, y] = toPage(fx, fy);
@@ -422,8 +469,10 @@
       if (!hit) continue;
       highlight(range);
       anchor = { node: range.startContainer, offset: range.startOffset };
+      const text = flat.text.slice(bounds[0], bounds[1]);
       return {
-        text: flat.text.slice(bounds[0], bounds[1]),
+        text,
+        saved: learning && learning.find(text),
         ...sentenceAround(flat.text, bounds[0], bounds[1]),
         rect: fractions(hit),
       };
@@ -488,7 +537,7 @@
 
   Object.defineProperty(window, '__reader', {
     value: Object.freeze({
-      wordAt, selection, seenText, seenAround, setLearning, uncover,
+      wordAt, selection, seenText, seenAround, setLearning, uncover, linkAt,
       clear: () => highlight(null),
       deselect: () => window.getSelection().removeAllRanges(),
     }),

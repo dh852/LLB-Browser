@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,9 +46,10 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.net.toUri
 import app.learnbrowser.BrowserViewModel
 import app.learnbrowser.R
-import app.learnbrowser.Screen
+import app.learnbrowser.books.BookPages
 import app.learnbrowser.web.BrowserTab
 import app.learnbrowser.web.LoadProblem
 import app.learnbrowser.web.PageState
@@ -82,7 +84,7 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
         lateinit var tabs: Tabs
         tabs = Tabs(
             model.savedTabs, model.savedCurrentTab,
-            createWeb = { tab -> ReaderWebView(context, TabListener(model, scope, tab) { tabs }) },
+            createWeb = { tab -> ReaderWebView(context, TabListener(model, scope, tab) { tabs }, model.bookPages) },
             save = model::saveTabs,
         )
         tabs
@@ -111,6 +113,19 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
             onLinkOpened()
         }
     }
+    LaunchedEffect(model.bookToShow) {
+        val address = model.bookToShow ?: return@LaunchedEffect
+        tabsOpen = false
+        newAddress = null
+        val id = BookPages.idOf(address.toUri())
+        val open = tabs.all.firstOrNull { BookPages.idOf(it.url.toUri()) == id }
+        when {
+            open != null -> tabs.show(open)
+            url.isEmpty() -> web.loadUrl(address)
+            else -> tabs.add(address)
+        }
+        model.bookToShow = null
+    }
 
     BackHandler(tab.canGoBack) { web.goBack() }
     BackHandler(model.popup != null) { model.closePopup() }
@@ -123,12 +138,14 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                 val typed = newAddress
                 if (typed == null) {
                     AddressLabel(
-                        url, loading = tab.progress < 100, Modifier.weight(1f),
+                        url, tab.title, loading = tab.progress < 100, Modifier.weight(1f),
                         onEdit = { model.closePopup(); newAddress = TextFieldValue() },
                         onStop = { web.stop(); tab.progress = 100 },
                         onReload = { tab.loadProblem?.let { web.loadUrl(it.url) } ?: web.reload() },
                     )
-                    BrowserMenu(model)
+                    BrowserMenu(model, onContents = BookPages.idOf(url.toUri())?.let { id ->
+                        { model.closePopup(); web.loadUrl(model.bookPages.contentsUrl(id)) }
+                    })
                 } else {
                     AddressInput(typed, { newAddress = it }, Modifier.weight(1f)) { newAddress = null; web.open(it) }
                 }
@@ -137,7 +154,7 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
             Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                 key(web) { AndroidView({ web.apply { (parent as? ViewGroup)?.removeView(this) } }, Modifier.fillMaxSize()) }
                 if (url.isEmpty()) {
-                    EmptyPage()
+                    EmptyPage(model.dueCount, model::openBooks, model::startReview)
                 } else {
                     TranslateButton(model.translateOnTap, Modifier.align(Alignment.BottomEnd), model::toggleTranslateOnTap)
                 }
@@ -146,12 +163,12 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                 }
                 newAddress?.let { typed ->
                     AddressPanel(
-                        url, tab.title, tab.icon, showPage = url.isNotEmpty() && typed.text.isEmpty(),
+                        url, tab.title, tab.icon, showPage = url.isNotEmpty() && !BookPages.isBook(url) && typed.text.isEmpty(),
                         onEdit = { newAddress = it }, onClose = { newAddress = null },
                     )
                 }
                 model.popup?.let { popup ->
-                    WordPopupCard(popup, model::mark) {
+                    WordPopupCard(popup, model::mark, model::say) {
                         scope.launch { model.explain(popup.word, popup.sentence, web.seenAround(model.contextLimit(EXPLAIN_CONTEXT))) }
                     }
                 }
@@ -203,12 +220,17 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
 }
 
 @Composable
-private fun BrowserMenu(model: BrowserViewModel) {
+private fun BrowserMenu(model: BrowserViewModel, onContents: (() -> Unit)?) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton({ open = true }) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.menu)) }
+        IconButton({ model.refreshDue(); open = true }) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.menu)) }
         DropdownMenu(open, { open = false }) {
-            DropdownMenuItem({ Text(stringResource(R.string.my_words)) }, { open = false; model.loadWords(); model.screen = Screen.WORDS })
+            if (onContents != null) DropdownMenuItem({ Text(stringResource(R.string.contents)) }, { open = false; onContents() })
+            if (model.dueCount > 0) {
+                DropdownMenuItem({ Text(stringResource(R.string.review_count, model.dueCount)) }, { open = false; model.startReview() })
+            }
+            DropdownMenuItem({ Text(stringResource(R.string.my_words)) }, { open = false; model.openWords() })
+            DropdownMenuItem({ Text(stringResource(R.string.books)) }, { open = false; model.openBooks() })
             DropdownMenuItem({ Text(stringResource(R.string.settings)) }, { open = false; model.openSettings() })
         }
     }
@@ -225,7 +247,11 @@ private class TabListener(
         // The first tap outside the pop-up only closes it.
         if (model.popup != null) return onMoved()
         val language = model.languages?.target?.code ?: return
-        scope.launch { tab.web?.wordAt(x, y, language)?.let(model::openPopup) }
+        scope.launch {
+            val web = tab.web ?: return@launch
+            // A chapter ends with a link to the next one; it works without leaving the translate mode.
+            if (!web.followBookLink(x, y)) web.wordAt(x, y, language)?.let(model::openPopup)
+        }
     }
 
     override fun onMoved() {
@@ -284,7 +310,7 @@ private fun TranslateButton(on: Boolean, modifier: Modifier, onClick: () -> Unit
 }
 
 @Composable
-private fun EmptyPage() = Surface(Modifier.fillMaxSize()) {
+private fun EmptyPage(dueCount: Int, onBooks: () -> Unit, onReview: () -> Unit) = Surface(Modifier.fillMaxSize()) {
     Column(
         Modifier.padding(32.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
@@ -293,6 +319,8 @@ private fun EmptyPage() = Surface(Modifier.fillMaxSize()) {
         Icon(painterResource(R.drawable.ic_book), null, Modifier.size(56.dp), MaterialTheme.colorScheme.primary)
         Text(stringResource(R.string.empty_title), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Text(stringResource(R.string.empty_text), textAlign = TextAlign.Center)
+        FilledTonalButton(onBooks) { Text(stringResource(R.string.books)) }
+        if (dueCount > 0) FilledTonalButton(onReview) { Text(stringResource(R.string.review_count, dueCount)) }
     }
 }
 

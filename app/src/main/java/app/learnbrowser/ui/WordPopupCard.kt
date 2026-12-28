@@ -46,8 +46,8 @@ private val LearningColor = Color(0xFFF5A524)
 
 /** The dark card next to the tapped word: above it, or below when there is no room above. */
 @Composable
-fun WordPopupCard(popup: WordPopup, onMark: (WordStatus) -> Unit, onExplain: () -> Unit) {
-    Layout(content = { CardContent(popup, onMark, onExplain) }, modifier = Modifier.fillMaxSize()) { measurables, bounds ->
+fun WordPopupCard(popup: WordPopup, onMark: (WordStatus) -> Unit, onSay: (String) -> Unit, onExplain: () -> Unit) {
+    Layout(content = { CardContent(popup, onMark, onSay, onExplain) }, modifier = Modifier.fillMaxSize()) { measurables, bounds ->
         val margin = 8.dp.roundToPx()
         val card = measurables.single().measure(
             bounds.copy(minWidth = 0, minHeight = 0, maxWidth = (bounds.maxWidth - 2 * margin).coerceAtLeast(0)),
@@ -61,7 +61,7 @@ fun WordPopupCard(popup: WordPopup, onMark: (WordStatus) -> Unit, onExplain: () 
 }
 
 @Composable
-private fun CardContent(popup: WordPopup, onMark: (WordStatus) -> Unit, onExplain: () -> Unit) {
+private fun CardContent(popup: WordPopup, onMark: (WordStatus) -> Unit, onSay: (String) -> Unit, onExplain: () -> Unit) {
     val shape = RoundedCornerShape(10.dp)
     Column(
         Modifier
@@ -107,6 +107,7 @@ private fun CardContent(popup: WordPopup, onMark: (WordStatus) -> Unit, onExplai
             CardButton(R.drawable.ic_book, R.string.mark_learning, LearningColor, popup.status == WordStatus.LEARNING) {
                 onMark(WordStatus.LEARNING)
             }
+            CardButton(R.drawable.ic_speaker, R.string.say, Color.White, selected = false) { onSay(popup.title) }
             CardButton(R.drawable.ic_sparkle, R.string.explain, Color(0xFFCDB0EA), selected = false, onClick = onExplain)
         }
     }

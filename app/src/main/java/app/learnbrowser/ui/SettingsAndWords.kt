@@ -42,7 +42,7 @@ import app.learnbrowser.data.SavedWord
 import app.learnbrowser.data.WordStatus
 
 @Composable
-private fun SubScreen(title: String, onBack: () -> Unit, content: @Composable () -> Unit) =
+internal fun SubScreen(title: String, onBack: () -> Unit, content: @Composable () -> Unit) =
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding()) {
             Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -127,11 +127,22 @@ fun ComputerSection(
 
 @Composable
 fun WordsScreen(model: BrowserViewModel, onBack: () -> Unit) = SubScreen(stringResource(R.string.my_words), onBack) {
-    WordsContent(model.savedWords, model::forget)
+    WordsContent(model.savedWords, model.dueCount, model::startReview, model::say, model::forget)
 }
 
 @Composable
-fun WordsContent(all: List<SavedWord>, onForget: (SavedWord) -> Unit) = Column {
+fun WordsContent(
+    all: List<SavedWord>,
+    dueCount: Int,
+    onReview: () -> Unit,
+    onSay: (String) -> Unit,
+    onForget: (SavedWord) -> Unit,
+) = Column {
+    if (all.any { it.status == WordStatus.LEARNING }) {
+        Button(onReview, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), enabled = dueCount > 0) {
+            Text(if (dueCount > 0) stringResource(R.string.review_count, dueCount) else stringResource(R.string.nothing_to_review))
+        }
+    }
     var status by rememberSaveable { mutableStateOf(WordStatus.LEARNING) }
     val tabs = listOf(WordStatus.LEARNING to R.string.learning, WordStatus.KNOWN to R.string.known)
     PrimaryTabRow(tabs.indexOfFirst { it.first == status }) {
@@ -146,11 +157,12 @@ fun WordsContent(all: List<SavedWord>, onForget: (SavedWord) -> Unit) = Column {
     LazyColumn {
         items(shown, key = { it.word }) { word ->
             ListItem(
-                headlineContent = { Text("${word.word}: ${word.translation}") },
+                headlineContent = { Text("${word.title}: ${word.translation}") },
                 supportingContent = { Text(word.sentence) },
                 trailingContent = {
-                    IconButton({ onForget(word) }) {
-                        Icon(painterResource(R.drawable.ic_delete), stringResource(R.string.delete))
+                    Row {
+                        BarButton(R.drawable.ic_speaker, R.string.say) { onSay(word.title) }
+                        BarButton(R.drawable.ic_delete, R.string.delete) { onForget(word) }
                     }
                 },
             )

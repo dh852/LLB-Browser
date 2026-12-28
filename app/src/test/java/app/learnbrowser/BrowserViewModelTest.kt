@@ -1,20 +1,28 @@
 package app.learnbrowser
 
 import android.app.Application
+import android.database.sqlite.SQLiteDatabase
 import android.graphics.RectF
+import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import app.learnbrowser.ai.AiException
 import app.learnbrowser.ai.AiService
 import app.learnbrowser.ai.ChatMessage
+import app.learnbrowser.ai.Computer
 import app.learnbrowser.ai.LanguagePair
 import app.learnbrowser.ai.PageContext
 import app.learnbrowser.ai.WordMeaning
+import app.learnbrowser.books.BookException
 import app.learnbrowser.data.Language
 import app.learnbrowser.data.QuickTranslator
+import app.learnbrowser.data.Recall
 import app.learnbrowser.data.Settings
+import app.learnbrowser.data.Voice
 import app.learnbrowser.data.WordStatus
 import app.learnbrowser.data.WordStore
+import app.learnbrowser.web.LearningWord
 import app.learnbrowser.web.PageText
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -25,12 +33,14 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.io.File
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -60,7 +70,16 @@ class BrowserViewModelTest {
             if (chatFails) flow { throw AiException(AiException.Reason.COMPUTER_OFF) } else flowOf("Ответ ${history.size}")
     }
 
-    private fun model() = BrowserViewModel(app, Settings(app), WordStore(app), translator, ai, computers = null)
+    private val said = mutableListOf<String>()
+    private val voice = object : Voice {
+        override fun say(text: String, language: Language) { said += "${language.code} $text" }
+        override fun close() = Unit
+    }
+    private var day = 20_000L
+
+    private fun model(ai: AiService = this.ai) = BrowserViewModel(
+        app, Settings(app), WordStore(app), translator, ai, computers = null, voice, today = { day }, io = Dispatchers.Main,
+    )
     private fun ready() = model().apply { chooseLanguages(Language("en"), Language("ru")) }
 
     @Before fun before() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -85,13 +104,13 @@ class BrowserViewModelTest {
         model.closePopup()
         model.openPopup(word.copy(text = "stressed"))
         assertEquals(WordStatus.LEARNING, model.popup?.status)
-        model.loadWords()
+        model.openWords()
         assertEquals(listOf("stressed"), model.savedWords.map { it.word })
-        assertEquals(listOf("stressed"), model.learningWords)
-        assertEquals(listOf("stressed"), ready().learningWords)
+        assertEquals(listOf(LearningWord("stressed", null)), model.learningWords)
+        assertEquals(listOf(LearningWord("stressed", null)), ready().learningWords)
         model.mark(WordStatus.LEARNING)
         assertNull(model.popup?.status)
-        model.loadWords()
+        model.openWords()
         assertTrue(model.savedWords.isEmpty())
         assertTrue(model.learningWords.isEmpty())
     }
@@ -135,5 +154,133 @@ class BrowserViewModelTest {
         model.answerChat(page)
         assertNull(model.chatAnswer)
         assertEquals(listOf("Кто это?", "Ответ 1"), model.chat.map { it.text })
+    }
+
+    @Test
+    fun `another form of a learned word is the same word`() {
+        val model = ready()
+        model.openPopup(word)
+        model.mark(WordStatus.LEARNING)
+        val form = PageText("stress", "Stress is bad.", RectF(), saved = "stressed")
+        model.openPopup(form)
+        assertEquals(WordStatus.LEARNING, model.popup?.status)
+        model.mark(WordStatus.KNOWN)
+        model.openWords()
+        assertEquals(listOf("stressed" to WordStatus.KNOWN), model.savedWords.map { it.word to it.status })
+        assertEquals("I am stressed.", model.savedWords.single().sentence)
+        model.openPopup(form.copy(saved = null))
+        assertNull(model.popup?.status)
+    }
+
+    /** Has a computer, whose answer about a word comes when [meaning] is completed. */
+    private fun withComputer(meaning: CompletableDeferred<WordMeaning>): BrowserViewModel {
+        Settings(app).computer = Computer("http://pc", "gemma")
+        val slow = object : AiService by ai {
+            override suspend fun translateWord(word: String, sentence: String, at: Int, languages: LanguagePair) = meaning.await()
+        }
+        return model(slow).apply { chooseLanguages(Language("en"), Language("ru")) }
+    }
+
+    @Test
+    fun `a word saved before its exact meaning came gets it, even with the popup closed`() {
+        val meaning = CompletableDeferred<WordMeaning>()
+        val model = withComputer(meaning)
+        model.openPopup(word)
+        model.mark(WordStatus.LEARNING)
+        model.closePopup()
+        model.openPopup(PageText("cat", "A cat.", RectF()))
+        meaning.complete(WordMeaning("stress", "напрягать"))
+        assertEquals("cat", model.popup?.word)
+        assertNull(model.popup?.status)
+        model.openWords()
+        val saved = model.savedWords.single()
+        assertEquals(listOf("stressed", "stress", "напрягать"), listOf(saved.word, saved.title, saved.translation))
+        assertEquals(listOf(LearningWord("stressed", "stress")), model.learningWords)
+    }
+
+    @Test
+    fun `a phrase is learned whole, but only the word is marked by its own forms`() {
+        val meaning = CompletableDeferred(WordMeaning("have to", "придётся"))
+        val model = withComputer(meaning)
+        model.openPopup(PageText("to", "You have to go.", RectF()))
+        model.mark(WordStatus.LEARNING)
+        assertEquals(listOf(LearningWord("to", null)), model.learningWords)
+        model.openWords()
+        assertEquals("have to", model.savedWords.single().title)
+        model.say(model.savedWords.single().title)
+        assertEquals(listOf("en have to"), said)
+    }
+
+    private fun BrowserViewModel.learn(vararg words: String) = words.forEach {
+        openPopup(PageText(it, "$it.", RectF()))
+        mark(WordStatus.LEARNING)
+    }
+
+    @Test
+    fun `forgotten words come back in the same round, remembered ones on later days`() {
+        val model = ready()
+        model.learn("one", "two")
+        assertEquals(2, model.dueCount)
+        model.startReview()
+        val first = model.review!!.card!!.word
+        model.openCard()
+        assertTrue(model.review!!.isOpen)
+        model.answerCard(Recall.AGAIN)
+        assertFalse(model.review!!.isOpen)
+        val second = model.review!!.card!!.word
+        assertTrue(first != second)
+        model.answerCard(Recall.GOOD)
+        assertEquals(first, model.review!!.card!!.word)
+        assertEquals("a forgotten word is still due", 1, model.dueCount)
+        model.answerCard(Recall.EASY)
+        assertNull(model.review!!.card)
+        assertEquals(0, model.dueCount)
+
+        day += 1
+        model.refreshDue()
+        assertEquals(1, model.dueCount)
+        model.startReview()
+        assertEquals(second, model.review!!.card!!.word)
+        day += 2
+        model.refreshDue()
+        assertEquals(2, model.dueCount)
+    }
+
+    @Test
+    fun `marking a word again does not start its repetition over`() {
+        val model = ready()
+        model.learn("one")
+        model.startReview()
+        model.answerCard(Recall.GOOD)
+        model.openPopup(PageText("one", "One.", RectF()))
+        model.mark(WordStatus.KNOWN)
+        model.mark(WordStatus.LEARNING)
+        assertEquals(0, model.dueCount)
+    }
+
+    @Test
+    fun `words from the version without cards are kept`() {
+        val old = SQLiteDatabase.openOrCreateDatabase(app.getDatabasePath("words.db").apply { parentFile!!.mkdirs() }, null)
+        old.execSQL(
+            """CREATE TABLE words (word TEXT NOT NULL, language TEXT NOT NULL, translation TEXT NOT NULL,
+            sentence TEXT NOT NULL, status TEXT NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY (word, language))""",
+        )
+        old.execSQL("INSERT INTO words VALUES ('brave', 'en', 'храбрый', 'A brave cat.', 'LEARNING', 1)")
+        old.version = 1
+        old.close()
+        val model = ready()
+        assertEquals(1, model.dueCount)
+        assertEquals(listOf(LearningWord("brave", null)), model.learningWords)
+    }
+
+    @Test
+    fun `a file that is not a book is refused with a reason`() {
+        val model = ready()
+        model.screen = Screen.BROWSER
+        val file = File(app.cacheDir, "a.txt").apply { writeText("hello") }
+        model.addBook(Uri.fromFile(file))
+        assertEquals(BookException.Reason.UNKNOWN_FORMAT, model.bookProblem)
+        assertEquals(Screen.BOOKS, model.screen)
+        assertFalse(model.addingBook)
     }
 }

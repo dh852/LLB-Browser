@@ -19,7 +19,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null) linkToOpen = linkFrom(intent)
+        if (savedInstanceState == null) open(intent)
         setContent {
             AppTheme { App(model, linkToOpen, onLinkOpened = { linkToOpen = null }) }
         }
@@ -27,7 +27,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        linkToOpen = linkFrom(intent)
+        open(intent)
+    }
+
+    private fun open(intent: Intent) {
+        val file = intent.data?.takeIf { it.scheme == "content" }
+        if (file != null) model.addBook(file) else linkToOpen = linkFrom(intent)
     }
 
     private fun linkFrom(intent: Intent): String? =

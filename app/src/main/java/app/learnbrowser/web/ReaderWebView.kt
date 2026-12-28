@@ -25,20 +25,34 @@ import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import app.learnbrowser.R
 import app.learnbrowser.ai.PageContext
+import app.learnbrowser.books.BookPages
+import app.learnbrowser.books.Place
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.io.IOException
 import kotlin.coroutines.resume
 
 /**
  * A word or phrase on the page. [rect] is in fractions of the visible area,
- * [at] is where a tapped word starts in its [sentence].
+ * [PageText.at] is where a tapped word starts in its sentence.
  */
-data class PageText(val text: String, val sentence: String, val rect: RectF, val at: Int = 0)
+data class PageText(
+    val text: String, val sentence: String, val rect: RectF, val at: Int = 0,
+    /** The word being learned that this one is a form of. */
+    val saved: String? = null,
+)
+
+/** A word to mark. [base] is its dictionary form if that is known. */
+data class LearningWord(val word: String, val base: String?)
 
 /** An empty [url] is the start screen. */
 data class PageState(val url: String, val title: String, val canGoBack: Boolean, val canGoForward: Boolean)
@@ -49,7 +63,7 @@ data class PageState(val url: String, val title: String, val canGoBack: Boolean,
  * are the one thing a site could find out, because they are marked inside the page.
  */
 @SuppressLint("SetJavaScriptEnabled", "ViewConstructor")
-class ReaderWebView(context: Context, private val listener: Listener) : WebView(context) {
+class ReaderWebView(context: Context, private val listener: Listener, private val books: BookPages? = null) : WebView(context) {
     interface Listener {
         /** A tap while [translating], in fractions of the visible area. The page does not get it. */
         fun onTap(x: Float, y: Float)
@@ -91,17 +105,64 @@ class ReaderWebView(context: Context, private val listener: Listener) : WebView(
         }
     }
 
+    @Volatile
+    private var showsBook = false
+
+    /** The page of a book that has not yet been scrolled to where the reader stopped. */
+    private var toReturn: String? = null
+    private val savePlace = Runnable { savePlace(computeVerticalScrollOffset() / computeVerticalScrollRange().coerceAtLeast(1).toFloat()) }
+
+    private fun savePlace(part: Float) {
+        val address = url ?: return
+        val (book, chapter) = books?.chapterAt(address) ?: return
+        books.store.savePlace(book.id, Place(chapter, part))
+    }
+
+    private fun returnToPlace(address: String) {
+        if (toReturn != address) return
+        toReturn = null
+        val (book, chapter) = books?.chapterAt(address) ?: return
+        val place = books.store.place(book.id)
+        when {
+            // Where in the page a note or a link leads matters more.
+            address.contains('#') -> Unit
+            place.chapter != chapter -> savePlace.run()
+            place.part > 0 -> evaluateJavascript("scrollTo(0, ${place.part} * document.documentElement.scrollHeight)", null)
+        }
+    }
+
+    override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+        super.onScrollChanged(l, t, oldl, oldt)
+        if (toReturn != null || !BookPages.isBook(url)) return
+        timer.removeCallbacks(savePlace)
+        timer.postDelayed(savePlace, 500)
+    }
+
     private var learning = "[], \"\""
+    private var formsScript: String? = null
+    private var formsLanguage: String? = null
 
     /** Marks these words on this page and the next ones. */
-    fun setLearning(words: List<String>, languageCode: String) {
-        learning = "${JSONArray(words)}, ${JSONObject.quote(languageCode)}"
+    fun setLearning(words: List<LearningWord>, languageCode: String) {
+        val list = words.map { JSONObject().put("word", it.word).putOpt("base", it.base) }
+        learning = "${JSONArray(list)}, ${JSONObject.quote(languageCode)}"
+        if (languageCode != formsLanguage) {
+            formsLanguage = languageCode
+            // Languages without such a file have only the saved form marked.
+            formsScript = try {
+                context.assets.open("forms/$languageCode.js").bufferedReader().use { it.readText() }
+            } catch (_: IOException) {
+                null
+            }
+            formsScript?.let { evaluateJavascript(it, null) }
+        }
         markLearning()
     }
 
     private fun markLearning() = callReader("setLearning($learning)")
 
     private fun startReader() {
+        formsScript?.let { evaluateJavascript(it, null) }
         evaluateJavascript(readerScript, null)
         markLearning()
     }
@@ -204,7 +265,7 @@ class ReaderWebView(context: Context, private val listener: Listener) : WebView(
     }
 
     override fun destroy() {
-        timer.removeCallbacks(onSilence)
+        timer.removeCallbacksAndMessages(null)
         super.destroy()
     }
 
@@ -231,6 +292,8 @@ class ReaderWebView(context: Context, private val listener: Listener) : WebView(
     private fun await(url: String, switchedFrom: String? = null) {
         problem = null
         awaited = url
+        timer.removeCallbacks(savePlace)
+        toReturn = url.takeIf(BookPages::isBook)
         this.switchedFrom = switchedFrom
         timer.removeCallbacks(onSilence)
         val canSwitch = switchedFrom == null && withWww(url) != null
@@ -313,16 +376,35 @@ class ReaderWebView(context: Context, private val listener: Listener) : WebView(
     override fun startActionMode(callback: ActionMode.Callback, type: Int): ActionMode? =
         super.startActionMode(WithExplain(callback), type)
 
+    /** Opens the link to another page of the book at this point, if there is one. */
+    suspend fun followBookLink(x: Float, y: Float): Boolean {
+        if (!BookPages.isBook(url)) return false
+        val link = ask("linkAt($x, $y)")?.optString("href")
+        if (!BookPages.isBook(link)) return false
+        loadUrl(link!!)
+        return true
+    }
+
     suspend fun wordAt(x: Float, y: Float, languageCode: String): PageText? =
         ask("wordAt($x, $y, ${JSONObject.quote(languageCode)})")?.toPageText()
 
     suspend fun selectedText(): PageText? = ask("selection()")?.toPageText()
 
     /** Text read so far, latest part first to keep when it is longer than [maxChars]. */
-    suspend fun seenText(maxChars: Int): PageContext = ask("seenText($maxChars)").toContext()
+    suspend fun seenText(maxChars: Int): PageContext = ask("seenText($maxChars)").toContext().withEarlierPages(maxChars)
 
     /** Text read so far, around the last tapped or selected text. */
-    suspend fun seenAround(maxChars: Int): PageContext = ask("seenAround($maxChars)").toContext()
+    suspend fun seenAround(maxChars: Int): PageContext = ask("seenAround($maxChars)").toContext().withEarlierPages(maxChars)
+
+    /** At the start of a chapter AI also gets the end of the previous one. */
+    private suspend fun PageContext.withEarlierPages(maxChars: Int): PageContext {
+        val books = books ?: return this
+        val address = url
+        val room = maxChars - text.length - 1
+        if (truncated || room < MIN_EARLIER || !BookPages.isBook(address)) return this
+        val earlier = withContext(Dispatchers.IO) { books.textBefore(address.orEmpty(), room) }
+        return if (earlier.isEmpty()) this else copy(text = "$earlier\n$text", truncated = true)
+    }
 
     fun clearHighlight() = callReader("clear()")
 
@@ -344,6 +426,7 @@ class ReaderWebView(context: Context, private val listener: Listener) : WebView(
             optString("sentence"),
             RectF(side("left"), side("top"), side("right"), side("bottom")),
             optInt("at"),
+            if (isNull("saved")) null else optString("saved"),
         )
     }
 
@@ -378,6 +461,15 @@ class ReaderWebView(context: Context, private val listener: Listener) : WebView(
             return true
         }
 
+        /** On its own thread. Files of a book are given only to that book, not to sites. */
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            val isBook = BookPages.isBook(request.url.toString())
+            if (request.isForMainFrame) showsBook = isBook
+            if (!isBook) return null
+            return if (books != null && showsBook) books.respond(request.url)
+            else WebResourceResponse("text/plain", null, 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+        }
+
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (request.isForMainFrame) failed(request.url.toString(), problemKind(error.errorCode))
         }
@@ -405,6 +497,7 @@ class ReaderWebView(context: Context, private val listener: Listener) : WebView(
         override fun onPageFinished(view: WebView, url: String) {
             retryAfterErrorPage(url)
             startReader()
+            returnToPlace(url)
             notifyChanged()
         }
 
@@ -454,6 +547,9 @@ class ReaderWebView(context: Context, private val listener: Listener) : WebView(
     private companion object {
         const val START = "about:blank"
         const val PICTURE_WIDTH = 400
+
+        /** Less room than this is not worth filling with the previous chapter. */
+        const val MIN_EARLIER = 300
         const val SLOW_MS = 20_000L
 
         /** How long an address without "www." may stay silent before the one with it is tried. */

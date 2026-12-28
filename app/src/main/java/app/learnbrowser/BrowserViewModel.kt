@@ -2,7 +2,10 @@ package app.learnbrowser
 
 import android.app.Application
 import android.graphics.RectF
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -15,26 +18,38 @@ import app.learnbrowser.ai.Computer
 import app.learnbrowser.ai.ComputerAiService
 import app.learnbrowser.ai.LanguagePair
 import app.learnbrowser.ai.PageContext
+import app.learnbrowser.books.Book
+import app.learnbrowser.books.BookException
+import app.learnbrowser.books.BookPages
+import app.learnbrowser.books.BookStore
 import app.learnbrowser.data.Language
 import app.learnbrowser.data.MlKitTranslator
+import app.learnbrowser.data.PhoneVoice
 import app.learnbrowser.data.QuickTranslator
+import app.learnbrowser.data.Recall
 import app.learnbrowser.data.SavedWord
 import app.learnbrowser.data.Settings
+import app.learnbrowser.data.Voice
 import app.learnbrowser.data.WordStatus
 import app.learnbrowser.data.WordStore
+import app.learnbrowser.web.LearningWord
 import app.learnbrowser.web.PageText
 import app.learnbrowser.web.SavedTab
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
 
-enum class Screen { ONBOARDING, BROWSER, SETTINGS, WORDS }
+enum class Screen { ONBOARDING, BROWSER, SETTINGS, WORDS, REVIEW, BOOKS }
 
 enum class ComputerSearch { IDLE, RUNNING, NOT_FOUND, NO_MODELS }
 
 data class WordPopup(
-    /** The word as it stands in the text; saved words are looked up by it. */
+    /** The word as it stands in the text. */
     val word: String,
     val sentence: String,
     val rect: RectF,
@@ -47,6 +62,11 @@ data class WordPopup(
     val refining: Boolean = false,
     val status: WordStatus? = null,
 )
+
+/** A round of cards. [left] starts with the card on the screen; forgotten words come back at its end. */
+data class Review(val left: List<SavedWord>, val total: Int, val isOpen: Boolean = false) {
+    val card: SavedWord? get() = left.firstOrNull()
+}
 
 data class Answer(val text: String = "", val running: Boolean = true, val error: AiException.Reason? = null)
 
@@ -66,6 +86,10 @@ class BrowserViewModel(
     private val translator: QuickTranslator,
     private val ai: AiService,
     private val computers: ComputerAiService?,
+    private val voice: Voice = PhoneVoice(application),
+    val bookPages: BookPages = BookPages(application, BookStore(application)),
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val today: () -> Long = { LocalDate.now().toEpochDay() },
 ) : AndroidViewModel(application) {
     @Suppress("unused") // Used by the framework.
     constructor(application: Application) : this(application, Settings(application))
@@ -95,10 +119,31 @@ class BrowserViewModel(
     var savedWords by mutableStateOf(emptyList<SavedWord>())
         private set
 
-    /** The words to mark on pages. */
+    /** The words to mark on pages, in all their forms. */
     var learningWords by mutableStateOf(findLearningWords())
         private set
 
+    var review by mutableStateOf<Review?>(null)
+        private set
+
+    /** How many words wait to be repeated today. */
+    var dueCount by mutableIntStateOf(countDue())
+        private set
+
+    var books by mutableStateOf(emptyList<Book>())
+        private set
+    var addingBook by mutableStateOf(false)
+        private set
+    var bookProblem by mutableStateOf<BookException.Reason?>(null)
+        private set
+
+    /** Address of the book that the browser has to show next. */
+    var bookToShow by mutableStateOf<String?>(null)
+
+    /** The word in the pop-up. It outlives the pop-up when the word was saved before its translation came. */
+    private class Lookup(var card: WordPopup, var savedAs: String?, var isNew: Boolean = false, var dictionaryForm: String? = null)
+
+    private var lookup: Lookup? = null
     private var wordJob: Job? = null
     private var explainJob: Job? = null
     private var chatJob: Job? = null
@@ -122,7 +167,7 @@ class BrowserViewModel(
         settings.native = native
         val pair = LanguagePair(target, native)
         languages = pair
-        learningWords = findLearningWords()
+        wordsChanged()
         // Fetch the packs early so that the first tap is instant. A failure shows up on that tap.
         viewModelScope.launch { ignoringFailure { translator.prepare(pair) } }
     }
@@ -180,14 +225,19 @@ class BrowserViewModel(
 
     fun openPopup(found: PageText) {
         val pair = languages ?: return
-        wordJob?.cancel()
-        val saved = words.find(found.text, pair.target)
-        popup = WordPopup(found.text, found.sentence, found.rect, status = saved?.status, refining = computer != null)
+        closePopup()
+        // Another form of a word that is being learned is the same word.
+        val saved = words.find(found.saved ?: found.text, pair.target)
+        val word = Lookup(
+            WordPopup(found.text, found.sentence, found.rect, status = saved?.status, refining = computer != null), saved?.word,
+        )
+        lookup = word
+        popup = word.card
         wordJob = viewModelScope.launch {
             // The offline translation appears at once; AI then replaces it with the exact meaning.
             launch {
                 val quick = ignoringFailure { translator.translate(found.text, pair) }
-                popup = popup?.let {
+                word.change(pair.target) {
                     if (it.translation != null) it else it.copy(
                         translation = quick, failed = quick == null && computer == null, rough = computer == null,
                     )
@@ -195,7 +245,8 @@ class BrowserViewModel(
             }
             if (computer != null) {
                 val exact = ignoringFailure { ai.translateWord(found.text, found.sentence, found.at, pair) }
-                popup = popup?.let {
+                word.dictionaryForm = exact?.dictionaryForm
+                word.change(pair.target) {
                     if (exact != null) {
                         it.copy(title = exact.dictionaryForm, translation = exact.translation, failed = false, refining = false)
                     } else {
@@ -206,36 +257,151 @@ class BrowserViewModel(
         }
     }
 
+    /** Shows the change if this word is still in the pop-up, and passes it on to the list if the word was just added. */
+    private fun Lookup.change(language: Language, change: (WordPopup) -> WordPopup) {
+        card = change(card)
+        if (lookup === this) popup = card
+        val name = savedAs
+        val translation = card.translation
+        if (isNew && name != null && translation != null) {
+            words.describe(name, language, translation, dictionaryForm)
+            wordsChanged()
+        }
+    }
+
     fun closePopup() {
-        wordJob?.cancel()
+        // A word that was just saved still waits for its translation.
+        if (lookup?.isNew != true) wordJob?.cancel()
+        wordJob = null
+        lookup = null
         popup = null
     }
 
     /** Marks the word, or removes the mark when it is already set. */
     fun mark(status: WordStatus) {
-        val word = popup ?: return
+        val word = lookup ?: return
         val target = languages?.target ?: return
-        if (word.status == status) {
-            words.remove(word.word, target)
-            popup = word.copy(status = null)
+        val name = word.savedAs
+        if (name != null && word.card.status == status) {
+            words.remove(name, target)
+            word.savedAs = null
+            word.isNew = false
+        } else if (name != null) {
+            words.update(name, target, status = status)
         } else {
-            words.save(SavedWord(word.word, target, word.translation.orEmpty(), word.sentence, status))
-            popup = word.copy(status = status)
+            val card = word.card
+            words.save(SavedWord(card.word, target, card.translation.orEmpty(), card.sentence, status, word.dictionaryForm))
+            word.savedAs = card.word
+            word.isNew = true
         }
-        learningWords = findLearningWords()
+        word.card = word.card.copy(status = status.takeIf { word.savedAs != null })
+        popup = word.card
+        wordsChanged()
     }
 
-    private fun findLearningWords(): List<String> = languages?.let { words.all(it.target) }.orEmpty()
-        .filter { it.status == WordStatus.LEARNING }.map { it.word }
+    private fun findLearningWords(): List<LearningWord> = languages?.let { words.all(it.target) }.orEmpty()
+        .filter { it.status == WordStatus.LEARNING }.map { LearningWord(it.word, it.base) }
 
-    fun loadWords() {
+    private fun countDue() = languages?.let { words.due(it.target, today()).size } ?: 0
+
+    private fun wordsChanged() {
+        learningWords = findLearningWords()
+        dueCount = countDue()
+    }
+
+    /** The day may have changed since the last time. */
+    fun refreshDue() {
+        dueCount = countDue()
+    }
+
+    fun openWords() {
         savedWords = languages?.let { words.all(it.target) }.orEmpty()
+        refreshDue()
+        screen = Screen.WORDS
     }
 
     fun forget(word: SavedWord) {
         words.remove(word.word, word.language)
-        learningWords = findLearningWords()
-        loadWords()
+        savedWords = savedWords - word
+        wordsChanged()
+    }
+
+    fun say(text: String) {
+        languages?.let { voice.say(text, it.target) }
+    }
+
+    fun startReview() {
+        val target = languages?.target ?: return
+        val round = words.due(target, today()).take(ROUND).shuffled()
+        review = Review(round, round.size)
+        screen = Screen.REVIEW
+    }
+
+    fun openCard() {
+        review = review?.copy(isOpen = true)
+    }
+
+    fun answerCard(recall: Recall) {
+        val round = review ?: return
+        val card = round.card ?: return
+        val progress = card.progress.after(recall, today())
+        words.update(card.word, card.language, progress = progress)
+        val rest = round.left.drop(1)
+        review = round.copy(
+            left = if (recall == Recall.AGAIN) rest + card.copy(progress = progress) else rest, isOpen = false,
+        )
+        refreshDue()
+    }
+
+    fun openBooks() {
+        bookProblem = null
+        screen = Screen.BOOKS
+        loadBooks()
+    }
+
+    private fun loadBooks() {
+        viewModelScope.launch { books = withContext(io) { bookPages.store.all() } }
+    }
+
+    /** Adds the book the user picked, or that another app passed on, and opens it. */
+    fun addBook(uri: Uri) {
+        if (addingBook) return
+        addingBook = true
+        bookProblem = null
+        if (screen != Screen.ONBOARDING) screen = Screen.BOOKS
+        viewModelScope.launch {
+            try {
+                show(withContext(io) { readBook(uri) })
+            } catch (e: BookException) {
+                bookProblem = e.reason
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                bookProblem = BookException.Reason.BROKEN
+            } finally {
+                addingBook = false
+                loadBooks()
+            }
+        }
+    }
+
+    private fun readBook(uri: Uri): Book {
+        val files = getApplication<Application>().contentResolver
+        val name = runCatching {
+            files.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+        }.getOrNull()
+        return files.openInputStream(uri)?.use { bookPages.store.add(it, name.orEmpty()) }
+            ?: throw BookException(BookException.Reason.BROKEN)
+    }
+
+    fun show(book: Book) {
+        bookToShow = bookPages.urlOf(book)
+        if (screen != Screen.ONBOARDING) screen = Screen.BROWSER
+    }
+
+    fun removeBook(book: Book) {
+        bookPages.store.remove(book.id)
+        books = books - book
     }
 
     fun explain(phrase: String, sentence: String, page: PageContext) {
@@ -320,5 +486,13 @@ class BrowserViewModel(
         null
     }
 
-    override fun onCleared() = words.close()
+    override fun onCleared() {
+        voice.close()
+        words.close()
+    }
+
+    private companion object {
+        /** Words in one round of cards; more than this is tiring. */
+        const val ROUND = 30
+    }
 }

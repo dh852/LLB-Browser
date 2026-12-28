@@ -210,15 +210,73 @@ const marks = (page) => page.evaluate(() => ['light', 'dark'].map((on) =>
   [...(CSS.highlights.get(`reader-learning-on-${on}`) || [])].map((r) =>
     r.startContainer.data.slice(r.startOffset, r.endOffset))));
 const learn = (page, words, lang = 'en') =>
-  page.evaluate((w, l) => window.__reader.setLearning(w, l), words, lang);
+  page.evaluate((w, l) => window.__reader.setLearning(w, l), words.map((w) => (w.word ? w : { word: w })), lang);
+const FORMS = path.join(__dirname, '../app/src/main/assets/forms');
+const loadForms = (page, lang) => page.evaluate(fs.readFileSync(path.join(FORMS, `${lang}.js`), 'utf8'));
 
 test('words being learned are marked as whole words in any letter case', async () => {
   const page = await open(`<p>Stressed? "stressed", unstressed, stressed's. Don’t give up (yet).</p>
     <div style="background:#222;color:#ddd">stressed again</div><script>"stressed"</script>`);
   await learn(page, ['stressed', "don't", 'give up', '(']);
-  assert.deepEqual(await marks(page), [['Stressed', 'stressed', 'Don’t', 'give up'], ['stressed']]);
+  assert.deepEqual(await marks(page), [['give up', 'Stressed', 'stressed', 'Don’t'], ['stressed']]);
   await learn(page, []);
   assert.deepEqual(await marks(page), [[], []]);
+});
+
+test('all forms of a word are marked, and a tap tells which saved word it is', async () => {
+  const page = await open('<p>I stress. She stresses, she was STRESSED. Stressful university. He went, we go; the left hand.</p>');
+  await loadForms(page, 'en');
+  await learn(page, ['stressed', 'universe', { word: 'going', base: 'go' }]);
+  assert.deepEqual((await marks(page))[0], ['stress', 'stresses', 'STRESSED', 'went', 'go']);
+  assert.equal((await tap(page, 'stresses')).saved, 'stressed');
+  assert.equal((await tap(page, 'hand')).saved, null);
+  await learn(page, ['leave']);
+  assert.deepEqual((await marks(page))[0], ['left']);
+  await learn(page, [{ word: 'leaving', base: 'leave' }, { word: 'left', base: 'left' }]);
+  assert.equal((await tap(page, 'left')).saved, 'left');
+});
+
+test('English forms are recognised and lookalikes are not', async () => {
+  const page = await open('<p>x</p>');
+  await loadForms(page, 'en');
+  const wrong = await page.evaluate((same, different) => {
+    const { keys } = window.__readerForms;
+    const meet = (pair) => { const [a, b] = pair.split(' ').map(keys); return a.some((k) => b.includes(k)); };
+    return [...same.filter((p) => !meet(p)), ...different.filter(meet)];
+  }, ['hoping hope', 'hopped hop', 'made make', 'gone go', 'children child', 'cries cry', "dog's dog", 'noses nose', 'buses bus',
+    'churches church', 'travelled travel', 'called call', 'dying die', 'agreed agree', 'arrived arrive', 'noticing notice',
+    'breathing breathe', 'added add', 'freed free', 'quizzes quiz', 'knives knife', 'argued argue', 'studying study'],
+  ['university universe', 'evening even', 'news new', 'hop hope', 'star stare', 'this thi', 'breath breathe', 'wedding wed',
+    'caring car', 'general generic', 'does doe']);
+  assert.deepEqual(wrong, []);
+});
+
+test('forms are marked in every language that has a file', async () => {
+  const samples = {
+    de: ['Haus', 'Häusern'], fr: ['maison', 'maisons'], es: ['casa', 'casas'], it: ['gatto', 'gatti'], ru: ['книга', 'книгами'],
+    pl: ['kobieta', 'kobiety'], sv: ['bil', 'bilar'], tr: ['ev', 'evler'], pt: ['livro', 'livros'], cs: ['žena', 'ženy'],
+  };
+  for (const file of fs.readdirSync(FORMS).filter((f) => f.endsWith('.js'))) {
+    const lang = file.slice(0, -3);
+    const [word, form] = samples[lang] || ['x', 'x'];
+    const page = await open(`<p>${form}</p>`);
+    await loadForms(page, lang);
+    assert.equal(await page.evaluate(() => window.__readerForms.lang), lang);
+    await learn(page, [word], lang);
+    assert.deepEqual((await marks(page))[0], [form], lang);
+    await page.close();
+  }
+});
+
+test('the link to the next chapter is found under a finger', async () => {
+  const page = await open('<p>Text</p><a href="https://book.invalid/1/2" data-reader-link style="display:block">Next</a><a href="https://a.com">Other</a>');
+  const at = (sel) => page.evaluate((s, w, h) => {
+    const b = document.querySelector(s).getBoundingClientRect();
+    return window.__reader.linkAt((b.left + 5) / w, (b.top + 5) / h);
+  }, sel, W, H);
+  assert.deepEqual(await at('[data-reader-link]'), { href: 'https://book.invalid/1/2' });
+  assert.equal(await at('a:last-child'), null);
+  assert.equal(await at('p'), null);
 });
 
 test('words in Japanese are marked inside the running text', async () => {

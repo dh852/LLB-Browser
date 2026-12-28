@@ -40,6 +40,8 @@ fun App(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: () -> Unit) 
         when (model.screen) {
             Screen.SETTINGS -> SettingsScreen(model, onBack = { model.screen = Screen.BROWSER })
             Screen.WORDS -> WordsScreen(model, onBack = { model.screen = Screen.BROWSER })
+            Screen.REVIEW -> ReviewScreen(model, onBack = { model.screen = Screen.BROWSER })
+            Screen.BOOKS -> BooksScreen(model, onBack = { model.screen = Screen.BROWSER })
             else -> Unit
         }
     }
