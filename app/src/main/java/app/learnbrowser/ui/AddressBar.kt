@@ -1,0 +1,192 @@
+package app.learnbrowser.ui
+
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.os.Build
+import android.widget.Toast
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import app.learnbrowser.R
+import app.learnbrowser.web.addressToUrl
+import app.learnbrowser.web.displayAddress
+
+private val BarShape = RoundedCornerShape(24.dp)
+
+/** The address of the open page. A tap starts typing a new one, a long press copies this one. */
+@Composable
+fun AddressLabel(
+    url: String,
+    loading: Boolean,
+    modifier: Modifier,
+    onEdit: () -> Unit,
+    onStop: () -> Unit,
+    onReload: () -> Unit,
+) = Bar(modifier) {
+    val context = LocalContext.current
+    Box(
+        Modifier
+            .weight(1f)
+            .fillMaxSize()
+            .combinedClickable(
+                onClickLabel = stringResource(R.string.address_hint),
+                onLongClickLabel = stringResource(R.string.copy_link),
+                onLongClick = if (url.isEmpty()) null else ({ copyLink(context, url) }),
+                onClick = onEdit,
+            )
+            .padding(start = 20.dp),
+        Alignment.CenterStart,
+    ) {
+        if (url.isEmpty()) {
+            Text(stringResource(R.string.address_hint), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        } else {
+            val (host, rest) = displayAddress(url)
+            Text(
+                buildAnnotatedString {
+                    append(host)
+                    withStyle(SpanStyle(MaterialTheme.colorScheme.onSurfaceVariant)) { append(rest) }
+                },
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+    when {
+        loading -> BarButton(R.drawable.ic_close, R.string.stop_loading, onClick = onStop)
+        url.isNotEmpty() -> BarButton(R.drawable.ic_reload, R.string.reload, onClick = onReload)
+    }
+}
+
+/** The same place while a new address is being typed. */
+@Composable
+fun AddressInput(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, modifier: Modifier, onGo: (String) -> Unit) =
+    Bar(modifier) {
+        val focus = remember { FocusRequester() }
+        LaunchedEffect(Unit) { focus.requestFocus() }
+        BasicTextField(
+            value, onChange,
+            Modifier.weight(1f).focusRequester(focus),
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(LocalContentColor.current),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(onGo = { addressToUrl(value.text)?.let(onGo) }),
+            decorationBox = { field ->
+                Box(Modifier.fillMaxSize().padding(start = 20.dp), Alignment.CenterStart) {
+                    if (value.text.isEmpty()) {
+                        Text(stringResource(R.string.address_hint), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    }
+                    field()
+                }
+            },
+        )
+        if (value.text.isNotEmpty()) {
+            BarButton(R.drawable.ic_close, R.string.clear_address) { onChange(TextFieldValue()) }
+        }
+    }
+
+@Composable
+private fun Bar(modifier: Modifier, content: @Composable RowScope.() -> Unit) =
+    Surface(modifier.height(48.dp), BarShape, MaterialTheme.colorScheme.surfaceContainerHighest) {
+        Row(verticalAlignment = Alignment.CenterVertically, content = content)
+    }
+
+/** Covers the page while an address is typed. Until then it keeps the open page at hand. */
+@Composable
+fun AddressPanel(
+    url: String,
+    title: String,
+    icon: Bitmap?,
+    showPage: Boolean,
+    onEdit: (TextFieldValue) -> Unit,
+    onClose: () -> Unit,
+) = Surface(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClose)) {
+    if (!showPage) return@Surface
+    val context = LocalContext.current
+    Box(Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
+        Surface(shape = BarShape, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                val iconSize = Modifier.size(28.dp).clip(RoundedCornerShape(6.dp))
+                if (icon != null) {
+                    Image(icon.asImageBitmap(), null, iconSize)
+                } else {
+                    Icon(painterResource(R.drawable.ic_globe), null, iconSize, MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Column(Modifier.weight(1f).clickable(role = Role.Button, onClick = onClose).padding(horizontal = 14.dp, vertical = 12.dp)) {
+                    val (host, rest) = displayAddress(url)
+                    // A page without a title is called by its address.
+                    Text(title.takeUnless { it.isBlank() || it.startsWith("http") } ?: host, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        host + rest, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                BarButton(R.drawable.ic_share, R.string.share) { share(context, url, title) }
+                BarButton(R.drawable.ic_copy, R.string.copy_link) { copyLink(context, url) }
+                BarButton(R.drawable.ic_edit, R.string.edit_address) { onEdit(TextFieldValue(url, TextRange(url.length))) }
+            }
+        }
+    }
+}
+
+private fun copyLink(context: Context, url: String) {
+    val clipboard = context.getSystemService(ClipboardManager::class.java)
+    clipboard.setPrimaryClip(ClipData.newPlainText(null, url))
+    // Newer versions of Android show what was copied themselves.
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        Toast.makeText(context, R.string.link_copied, Toast.LENGTH_SHORT).show()
+    }
+}
+
+private fun share(context: Context, url: String, title: String) {
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url).putExtra(Intent.EXTRA_SUBJECT, title)
+    try {
+        context.startActivity(Intent.createChooser(send, null))
+    } catch (_: ActivityNotFoundException) {
+    }
+}

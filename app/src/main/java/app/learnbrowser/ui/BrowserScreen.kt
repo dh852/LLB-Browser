@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
@@ -22,8 +20,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -37,18 +33,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -59,7 +49,6 @@ import app.learnbrowser.Screen
 import app.learnbrowser.web.LoadProblem
 import app.learnbrowser.web.PageState
 import app.learnbrowser.web.ReaderWebView
-import app.learnbrowser.web.addressToUrl
 import kotlinx.coroutines.launch
 
 /**
@@ -84,6 +73,8 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
     var progress by remember { mutableIntStateOf(100) }
 
     var loadProblem by remember { mutableStateOf<LoadProblem?>(null) }
+    /** What is typed into the address field, or null when it only shows where the reader is. */
+    var newAddress by remember { mutableStateOf<TextFieldValue?>(null) }
     var crashes by remember { mutableIntStateOf(0) }
 
     val context = LocalContext.current
@@ -162,17 +153,23 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
 
     BackHandler(canGoBack) { web.goBack() }
     BackHandler(model.popup != null) { model.closePopup() }
+    BackHandler(newAddress != null) { newAddress = null }
 
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding()) {
             Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                AddressField(
-                    url, Modifier.weight(1f), loading = progress < 100,
-                    onGo = web::open,
-                    onStop = { web.stop(); progress = 100 },
-                    onReload = { loadProblem?.let { web.loadUrl(it.url) } ?: web.reload() },
-                )
-                BrowserMenu(model)
+                val typed = newAddress
+                if (typed == null) {
+                    AddressLabel(
+                        url, loading = progress < 100, Modifier.weight(1f),
+                        onEdit = { model.closePopup(); newAddress = TextFieldValue() },
+                        onStop = { web.stop(); progress = 100 },
+                        onReload = { loadProblem?.let { web.loadUrl(it.url) } ?: web.reload() },
+                    )
+                    BrowserMenu(model)
+                } else {
+                    AddressInput(typed, { newAddress = it }, Modifier.weight(1f)) { newAddress = null; web.open(it) }
+                }
             }
             if (progress < 100) LinearProgressIndicator({ progress / 100f }, Modifier.fillMaxWidth())
             Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
@@ -184,6 +181,12 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                 }
                 loadProblem?.let {
                     LoadProblemView(it, Modifier.align(Alignment.BottomCenter), web::loadUrl, web::keepWaiting)
+                }
+                newAddress?.let { typed ->
+                    AddressPanel(
+                        url, web.title.orEmpty(), web.favicon, showPage = url.isNotEmpty() && typed.text.isEmpty(),
+                        onEdit = { newAddress = it }, onClose = { newAddress = null },
+                    )
                 }
                 model.popup?.let { popup ->
                     WordPopupCard(popup, model::mark) {
@@ -217,48 +220,6 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
             onOpenSettings = { model.chatOpen = false; model.openSettings() },
         )
     }
-}
-
-@Composable
-private fun AddressField(
-    url: String,
-    modifier: Modifier,
-    loading: Boolean,
-    onGo: (String) -> Unit,
-    onStop: () -> Unit,
-    onReload: () -> Unit,
-) {
-    val focus = LocalFocusManager.current
-    var value by remember { mutableStateOf(TextFieldValue()) }
-    var editing by remember { mutableStateOf(false) }
-    LaunchedEffect(url, editing) {
-        value = TextFieldValue(url, if (editing) TextRange(0, url.length) else TextRange.Zero)
-    }
-    TextField(
-        value = value,
-        onValueChange = { value = it },
-        modifier = modifier.onFocusChanged { editing = it.isFocused },
-        placeholder = { Text(stringResource(R.string.address_hint), maxLines = 1) },
-        trailingIcon = {
-            when {
-                editing -> if (value.text.isNotEmpty()) {
-                    BarButton(R.drawable.ic_close, R.string.clear_address) { value = TextFieldValue() }
-                }
-                loading -> BarButton(R.drawable.ic_close, R.string.stop_loading, onClick = onStop)
-                url.isNotEmpty() -> BarButton(R.drawable.ic_reload, R.string.reload, onClick = onReload)
-            }
-        },
-        singleLine = true,
-        shape = MaterialTheme.shapes.extraLarge,
-        colors = TextFieldDefaults.colors(
-            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-        ),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-        keyboardActions = KeyboardActions(onGo = {
-            addressToUrl(value.text)?.let(onGo)
-            focus.clearFocus()
-        }),
-    )
 }
 
 @Composable
@@ -299,5 +260,5 @@ private fun EmptyPage() = Surface(Modifier.fillMaxSize()) {
 }
 
 @Composable
-private fun BarButton(icon: Int, label: Int, enabled: Boolean = true, onClick: () -> Unit) =
+internal fun BarButton(icon: Int, label: Int, enabled: Boolean = true, onClick: () -> Unit) =
     IconButton(onClick, enabled = enabled) { Icon(painterResource(icon), stringResource(label)) }

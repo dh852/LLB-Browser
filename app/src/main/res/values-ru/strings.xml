@@ -63,4 +63,8 @@
     <string name="rough_translation">Примерно: без компьютера перевод не учитывает фразу</string>
     <string name="explanation_hint">Уточнить по объяснению</string>
     <string name="refining_translation">Уточняю по контексту…</string>
+    <string name="share">Поделиться</string>
+    <string name="copy_link">Скопировать ссылку</string>
+    <string name="edit_address">Изменить адрес</string>
+    <string name="link_copied">Ссылка скопирована</string>
 </resources>

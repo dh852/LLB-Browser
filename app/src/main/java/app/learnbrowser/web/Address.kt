@@ -1,6 +1,7 @@
 package app.learnbrowser.web
 
 import java.net.URI
+import java.net.URLDecoder
 import java.net.URLEncoder
 
 /** Turns what was typed in the address bar into a URL: an address opens, other text is searched. */
@@ -43,4 +44,18 @@ fun mobileVersion(url: String): String {
 fun sameSite(first: String?, second: String): Boolean {
     fun mobileHost(url: String?) = url?.let { runCatching { URI(mobileVersion(it)).host }.getOrNull() }
     return mobileHost(first).let { it != null && it == mobileHost(second) }
+}
+
+/**
+ * The site and the rest of an address, the way people read it: without the protocol and "www.",
+ * with letters instead of percent codes.
+ */
+fun displayAddress(url: String): Pair<String, String> {
+    val text = url.replaceFirst(Regex("^https?://(www\\.)?", RegexOption.IGNORE_CASE), "")
+    val end = text.indexOfAny(charArrayOf('/', '?', '#')).let { if (it < 0) text.length else it }
+    val rest = text.substring(end)
+    val readable = runCatching { URLDecoder.decode(rest.replace("+", "%2B"), "UTF-8") }.getOrDefault(rest)
+    // Broken codes and invisible characters stay as they are.
+    val safe = readable.none { it == '\uFFFD' || it.isWhitespace() || it.isISOControl() || it.category == CharCategory.FORMAT }
+    return text.substring(0, end) to (if (safe) readable else rest).let { if (it == "/") "" else it }
 }

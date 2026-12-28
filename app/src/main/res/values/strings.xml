@@ -64,4 +64,8 @@
     <string name="rough_translation">Approximate: without your computer, the sentence is not taken into account</string>
     <string name="explanation_hint">Ask about the explanation</string>
     <string name="refining_translation">Refining by context…</string>
+    <string name="share">Share</string>
+    <string name="copy_link">Copy link</string>
+    <string name="edit_address">Edit address</string>
+    <string name="link_copied">Link copied</string>
 </resources>
