@@ -67,4 +67,8 @@
     <string name="copy_link">Скопировать ссылку</string>
     <string name="edit_address">Изменить адрес</string>
     <string name="link_copied">Ссылка скопирована</string>
+    <string name="home">Главный экран</string>
+    <string name="new_tab">Новая вкладка</string>
+    <string name="close_tab">Закрыть вкладку</string>
+    <string name="tabs_count">Вкладки: %1$d</string>
 </resources>

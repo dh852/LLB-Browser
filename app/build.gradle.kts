@@ -14,8 +14,8 @@ android {
         minSdk = 26
         // 37 needs a separate permission for the local network, where the AI computer is.
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.3.3"
+        versionCode = 7
+        versionName = "0.4.0"
         // Real phones only; x86_64 is for the emulator.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }

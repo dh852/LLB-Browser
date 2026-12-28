@@ -1,5 +1,7 @@
 package app.learnbrowser.ui
 
+import android.graphics.Bitmap
+import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -7,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -25,7 +28,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,9 +48,13 @@ import androidx.compose.ui.viewinterop.AndroidView
 import app.learnbrowser.BrowserViewModel
 import app.learnbrowser.R
 import app.learnbrowser.Screen
+import app.learnbrowser.web.BrowserTab
 import app.learnbrowser.web.LoadProblem
 import app.learnbrowser.web.PageState
 import app.learnbrowser.web.ReaderWebView
+import app.learnbrowser.web.Tabs
+import app.learnbrowser.web.displayAddress
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /**
@@ -67,93 +73,49 @@ private fun BrowserViewModel.contextLimit(chars: Int) =
 @Composable
 fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var url by remember { mutableStateOf("") }
-    var canGoBack by remember { mutableStateOf(false) }
-    var canGoForward by remember { mutableStateOf(false) }
-    var progress by remember { mutableIntStateOf(100) }
-
-    var loadProblem by remember { mutableStateOf<LoadProblem?>(null) }
     /** What is typed into the address field, or null when it only shows where the reader is. */
     var newAddress by remember { mutableStateOf<TextFieldValue?>(null) }
-    var crashes by remember { mutableIntStateOf(0) }
+    var tabsOpen by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
-    val web = remember(crashes) {
-        lateinit var view: ReaderWebView
-        view = ReaderWebView(
-            context,
-            object : ReaderWebView.Listener {
-                override fun onTap(x: Float, y: Float) {
-                    // The first tap outside the pop-up only closes it.
-                    if (model.popup != null) {
-                        model.closePopup()
-                        return view.clearHighlight()
-                    }
-                    val language = model.languages?.target?.code ?: return
-                    scope.launch { view.wordAt(x, y, language)?.let(model::openPopup) }
-                }
-
-                override fun onMoved() {
-                    if (model.popup == null) return
-                    model.closePopup()
-                    view.clearHighlight()
-                }
-
-                override fun onExplainSelection() {
-                    scope.launch {
-                        val selected = view.selectedText() ?: return@launch
-                        model.explain(selected.text, selected.sentence, view.seenAround(model.contextLimit(EXPLAIN_CONTEXT)))
-                    }
-                }
-
-                override fun onPageChanged(page: PageState) {
-                    if (page.url != url) model.closePopup()
-                    url = page.url
-                    canGoBack = page.canGoBack
-                    canGoForward = page.canGoForward
-                    model.onPageChanged(page.url)
-                }
-
-                override fun onProgress(percent: Int) {
-                    progress = percent
-                }
-
-                override fun onLoadProblem(problem: LoadProblem?) {
-                    loadProblem = problem
-                }
-
-                override fun onPageCrashed() {
-                    loadProblem = null
-                    model.closePopup()
-                    url = ""
-                    canGoBack = false
-                    canGoForward = false
-                    progress = 100
-                    crashes++
-                }
-            },
+    val tabs = remember {
+        lateinit var tabs: Tabs
+        tabs = Tabs(
+            model.savedTabs, model.savedCurrentTab,
+            createWeb = { tab -> ReaderWebView(context, TabListener(model, scope, tab) { tabs }) },
+            save = model::saveTabs,
         )
-        view
+        tabs
     }
-    DisposableEffect(web) { onDispose { web.destroy() } }
+    DisposableEffect(tabs) { onDispose { tabs.destroy() } }
+    val tab = tabs.current
+    val web = tab.web ?: return
+    val url = tab.url
+    val openNewTab = {
+        model.closePopup()
+        newAddress = null
+        tabsOpen = false
+        tabs.add()
+    }
     LaunchedEffect(web, model.translateOnTap) { web.translating = model.translateOnTap }
     LaunchedEffect(web, model.learningWords) {
         model.languages?.let { web.setLearning(model.learningWords, it.target.code) }
     }
     LaunchedEffect(model.popup == null) { if (model.popup == null) web.clearHighlight() }
-    // Opens the last page again after a restart. After one crash the page gets a second chance,
-    // then the start screen is shown, so that a broken page cannot crash in a loop.
-    LaunchedEffect(web) { if (linkToOpen == null && crashes < 2) model.lastUrl?.let(web::open) }
     LaunchedEffect(linkToOpen) {
         if (linkToOpen != null) {
-            web.open(linkToOpen)
+            tabsOpen = false
+            newAddress = null
+            // A link from another app does not replace what is being read.
+            if (url.isEmpty()) web.open(linkToOpen) else tabs.add(linkToOpen)
             onLinkOpened()
         }
     }
 
-    BackHandler(canGoBack) { web.goBack() }
+    BackHandler(tab.canGoBack) { web.goBack() }
     BackHandler(model.popup != null) { model.closePopup() }
     BackHandler(newAddress != null) { newAddress = null }
+    BackHandler(tabsOpen) { tabsOpen = false }
 
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding()) {
@@ -161,30 +123,30 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                 val typed = newAddress
                 if (typed == null) {
                     AddressLabel(
-                        url, loading = progress < 100, Modifier.weight(1f),
+                        url, loading = tab.progress < 100, Modifier.weight(1f),
                         onEdit = { model.closePopup(); newAddress = TextFieldValue() },
-                        onStop = { web.stop(); progress = 100 },
-                        onReload = { loadProblem?.let { web.loadUrl(it.url) } ?: web.reload() },
+                        onStop = { web.stop(); tab.progress = 100 },
+                        onReload = { tab.loadProblem?.let { web.loadUrl(it.url) } ?: web.reload() },
                     )
                     BrowserMenu(model)
                 } else {
                     AddressInput(typed, { newAddress = it }, Modifier.weight(1f)) { newAddress = null; web.open(it) }
                 }
             }
-            if (progress < 100) LinearProgressIndicator({ progress / 100f }, Modifier.fillMaxWidth())
+            if (tab.progress < 100) LinearProgressIndicator({ tab.progress / 100f }, Modifier.fillMaxWidth())
             Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-                key(web) { AndroidView({ web }, Modifier.fillMaxSize()) }
+                key(web) { AndroidView({ web.apply { (parent as? ViewGroup)?.removeView(this) } }, Modifier.fillMaxSize()) }
                 if (url.isEmpty()) {
                     EmptyPage()
                 } else {
                     TranslateButton(model.translateOnTap, Modifier.align(Alignment.BottomEnd), model::toggleTranslateOnTap)
                 }
-                loadProblem?.let {
+                tab.loadProblem?.let {
                     LoadProblemView(it, Modifier.align(Alignment.BottomCenter), web::loadUrl, web::keepWaiting)
                 }
                 newAddress?.let { typed ->
                     AddressPanel(
-                        url, web.title.orEmpty(), web.favicon, showPage = url.isNotEmpty() && typed.text.isEmpty(),
+                        url, tab.title, tab.icon, showPage = url.isNotEmpty() && typed.text.isEmpty(),
                         onEdit = { newAddress = it }, onClose = { newAddress = null },
                     )
                 }
@@ -194,12 +156,30 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceAround) {
-                BarButton(R.drawable.ic_back, R.string.back, canGoBack) { web.goBack() }
-                BarButton(R.drawable.ic_forward, R.string.forward, canGoForward) { web.goForward() }
+            Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                BarButton(R.drawable.ic_chevron_left, R.string.back, tab.canGoBack) { web.goBack() }
+                // At the end of the history there is nowhere to go forward, so the way home takes this place.
+                if (tab.canGoForward) {
+                    BarButton(R.drawable.ic_chevron_right, R.string.forward) { web.goForward() }
+                } else {
+                    BarButton(R.drawable.ic_home, R.string.home, enabled = url.isNotEmpty()) { newAddress = null; web.openStart() }
+                }
                 BarButton(R.drawable.ic_chat, R.string.chat) { model.closePopup(); model.chatOpen = true }
-                BarButton(R.drawable.ic_book, R.string.my_words) { model.loadWords(); model.screen = Screen.WORDS }
+                TabsButton(tabs.all.size, onLongClick = openNewTab) {
+                    model.closePopup()
+                    newAddress = null
+                    tabs.takePicture()
+                    tabsOpen = true
+                }
             }
+        }
+        if (tabsOpen) {
+            TabsScreen(
+                tabs.all, tab,
+                onOpen = { tabsOpen = false; tabs.show(it) },
+                onClose = tabs::close,
+                onAdd = openNewTab,
+            )
         }
     }
 
@@ -228,8 +208,65 @@ private fun BrowserMenu(model: BrowserViewModel) {
     Box {
         IconButton({ open = true }) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.menu)) }
         DropdownMenu(open, { open = false }) {
+            DropdownMenuItem({ Text(stringResource(R.string.my_words)) }, { open = false; model.loadWords(); model.screen = Screen.WORDS })
             DropdownMenuItem({ Text(stringResource(R.string.settings)) }, { open = false; model.openSettings() })
         }
+    }
+}
+
+/** Passes on what happens in one tab. Only the tab on the screen can touch the pop-up. */
+private class TabListener(
+    private val model: BrowserViewModel,
+    private val scope: CoroutineScope,
+    private val tab: BrowserTab,
+    private val tabs: () -> Tabs,
+) : ReaderWebView.Listener {
+    override fun onTap(x: Float, y: Float) {
+        // The first tap outside the pop-up only closes it.
+        if (model.popup != null) return onMoved()
+        val language = model.languages?.target?.code ?: return
+        scope.launch { tab.web?.wordAt(x, y, language)?.let(model::openPopup) }
+    }
+
+    override fun onMoved() {
+        if (model.popup == null) return
+        model.closePopup()
+        tab.web?.clearHighlight()
+    }
+
+    override fun onExplainSelection() {
+        scope.launch {
+            val web = tab.web ?: return@launch
+            val selected = web.selectedText() ?: return@launch
+            model.explain(selected.text, selected.sentence, web.seenAround(model.contextLimit(EXPLAIN_CONTEXT)))
+        }
+    }
+
+    override fun onPageChanged(page: PageState) {
+        if (page.url != tab.url && tab === tabs().current) model.closePopup()
+        if (displayAddress(page.url).first != displayAddress(tab.url).first) tab.icon = null
+        tab.url = page.url
+        tab.title = page.title
+        tab.canGoBack = page.canGoBack
+        tab.canGoForward = page.canGoForward
+        tabs().changed()
+    }
+
+    override fun onIcon(icon: Bitmap) {
+        tab.icon = icon
+    }
+
+    override fun onProgress(percent: Int) {
+        tab.progress = percent
+    }
+
+    override fun onLoadProblem(problem: LoadProblem?) {
+        tab.loadProblem = problem
+    }
+
+    override fun onPageCrashed() {
+        if (tab === tabs().current) model.closePopup()
+        tabs().crashed(tab)
     }
 }
 
