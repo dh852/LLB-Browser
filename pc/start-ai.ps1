@@ -25,5 +25,8 @@ $address = Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway } |
     ForEach-Object { $_.IPv4Address.IPAddress } | Select-Object -First 1
 Write-Host ''
 Write-Host 'ИИ работает. Не закрывай это окно, пока читаешь.' -ForegroundColor Green
+if (-not (Test-PhoneAllowed)) {
+    Write-Host 'Телефон может не подключиться: нет разрешения брандмауэра. Запусти allow-phone.bat.' -ForegroundColor Yellow
+}
 Write-Host "В приложении: Настройки, «Найти компьютер». Если не найдёт, введи адрес $address"
 Wait-Process -Id $server.Id

@@ -15,10 +15,14 @@ function Stop-WithMessage($text) {
     exit 1
 }
 
-function Use-FoldersHere {
+function Assert-NotSystemDrive {
     if ($Root.StartsWith($env:SystemDrive, [StringComparison]::OrdinalIgnoreCase)) {
         Stop-WithMessage "Папка лежит на диске $env:SystemDrive. Перенеси её на диск D, например в D:\AI, и запусти снова."
     }
+}
+
+function Use-FoldersHere {
+    Assert-NotSystemDrive
     # Только для этого окна: ключи, кэш и временные файлы тоже остаются здесь, а не на диске C.
     $folders = @{
         OLLAMA_MODELS = 'models'
@@ -28,7 +32,9 @@ function Use-FoldersHere {
         TEMP          = 'data\temp'
         TMP           = 'data\temp'
     }
+    $script:WindowsFolders = @{}
     foreach ($name in $folders.Keys) {
+        $script:WindowsFolders[$name] = (Get-Item "env:$name" -ErrorAction SilentlyContinue).Value
         $path = Join-Path $Root $folders[$name]
         New-Item -ItemType Directory -Force -Path $path | Out-Null
         Set-Item "env:$name" $path
@@ -37,6 +43,11 @@ function Use-FoldersHere {
     $env:OLLAMA_NO_CLOUD = '1'
     $env:OLLAMA_MAX_LOADED_MODELS = '1'
     $env:OLLAMA_NUM_PARALLEL = '1'
+}
+
+# Возвращает этому окну обычные папки Windows.
+function Restore-Folders {
+    foreach ($name in $script:WindowsFolders.Keys) { Set-Item "env:$name" $script:WindowsFolders[$name] }
 }
 
 function Test-Server {
@@ -58,4 +69,53 @@ function Start-Server {
         Start-Sleep -Seconds 1
     }
     Stop-WithMessage "Ollama не запустилась. Подробности в файле $Root\data\server.log"
+}
+
+$RuleName = 'Learn Language Browser AI'
+
+function Test-PhoneAllowed {
+    return [bool](Get-NetFirewallRule -DisplayName $RuleName -ErrorAction SilentlyContinue)
+}
+
+# Просит Windows пускать к модели устройства из домашней сети. Возвращает $true, если правило есть.
+# Вызывать до Use-FoldersHere или после Restore-Folders: окно с запросом прав должно открываться с обычными настройками Windows.
+function Allow-Phone {
+    if (Test-PhoneAllowed) { return $true }
+    Write-Host 'Сейчас Windows спросит разрешение на изменение брандмауэра. Нажми «Да».'
+    Write-Host 'Если окна не видно, посмотри на панель задач: там может мигать значок щита.'
+    Write-Host 'Windows закрывает этот запрос сама примерно через две минуты.'
+    $report = Join-Path $Root 'firewall-error.txt'
+    Remove-Item $report -ErrorAction SilentlyContinue
+    $program = $Ollama.Replace("'", "''")
+    $reportPath = $report.Replace("'", "''")
+    # Адреса вне домашней сети правило не пропускает.
+    $command = "try { New-NetFirewallRule -DisplayName '$RuleName' -Direction Inbound -Action Allow -Protocol TCP " +
+        "-LocalPort $Port -RemoteAddress LocalSubnet -Program '$program' -ErrorAction Stop } " +
+        "catch { `$_ | Out-String | Set-Content -Encoding UTF8 '$reportPath' }"
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
+    $problem = $null
+    try {
+        Start-Process powershell.exe -Verb RunAs -Wait -ArgumentList "-NoProfile -EncodedCommand $encoded"
+    } catch {
+        $problem = $_.Exception.Message
+    }
+    if (Test-PhoneAllowed) { return $true }
+    if (Test-Path $report) {
+        $problem = (Get-Content -Raw -Encoding UTF8 $report).Trim()
+        Remove-Item $report
+    }
+    if (-not $problem) { $problem = 'Windows не сообщила причину.' }
+    Write-Host 'Разрешение для телефона пока не создано. Ответ Windows:' -ForegroundColor Yellow
+    Write-Host $problem -ForegroundColor Yellow
+    return $false
+}
+
+# Человек мог отойти, и запрос Windows закрылся сам. Предлагает показать его снова.
+function Repeat-AllowPhone {
+    while ($true) {
+        Write-Host ''
+        $answer = Read-Host 'Нажми Enter, чтобы показать запрос ещё раз. Чтобы закончить без него, напиши n и нажми Enter'
+        if ($answer -eq 'n') { return $false }
+        if (Allow-Phone) { return $true }
+    }
 }
