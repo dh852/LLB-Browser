@@ -13,6 +13,7 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -41,6 +42,9 @@ class ReaderWebView(context: Context, private val listener: Listener) : WebView(
         fun onExplainSelection()
         fun onPageChanged(page: PageState)
         fun onProgress(percent: Int)
+
+        /** The page's process died, for example for lack of memory. This view is no longer usable. */
+        fun onPageCrashed()
     }
 
     private val readerScript = context.assets.open("reader.js").bufferedReader().use { it.readText() }
@@ -137,6 +141,12 @@ class ReaderWebView(context: Context, private val listener: Listener) : WebView(
                 } catch (_: ActivityNotFoundException) {
                 }
             }
+            return true
+        }
+
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            // Without this the system closes the whole app.
+            listener.onPageCrashed()
             return true
         }
 

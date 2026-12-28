@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,8 +69,10 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
     var canGoForward by remember { mutableStateOf(false) }
     var progress by remember { mutableIntStateOf(100) }
 
+    var crashes by remember { mutableIntStateOf(0) }
+
     val context = LocalContext.current
-    val web = remember {
+    val web = remember(crashes) {
         lateinit var view: ReaderWebView
         view = ReaderWebView(
             context,
@@ -104,13 +107,24 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                 override fun onProgress(percent: Int) {
                     progress = percent
                 }
+
+                override fun onPageCrashed() {
+                    model.closePopup()
+                    url = ""
+                    canGoBack = false
+                    canGoForward = false
+                    progress = 100
+                    crashes++
+                }
             },
         )
         view
     }
     DisposableEffect(web) { onDispose { web.destroy() } }
     LaunchedEffect(model.popup == null) { if (model.popup == null) web.clearHighlight() }
-    LaunchedEffect(Unit) { if (linkToOpen == null) model.lastUrl?.let(web::loadUrl) }
+    // Opens the last page again after a restart. After one crash the page gets a second chance,
+    // then the start screen is shown, so that a broken page cannot crash in a loop.
+    LaunchedEffect(web) { if (linkToOpen == null && crashes < 2) model.lastUrl?.let(web::loadUrl) }
     LaunchedEffect(linkToOpen) {
         if (linkToOpen != null) {
             web.loadUrl(linkToOpen)
@@ -129,7 +143,7 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
             }
             if (progress < 100) LinearProgressIndicator({ progress / 100f }, Modifier.fillMaxWidth())
             Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-                AndroidView({ web }, Modifier.fillMaxSize())
+                key(web) { AndroidView({ web }, Modifier.fillMaxSize()) }
                 if (url.isEmpty()) EmptyPage()
                 model.popup?.let { popup ->
                     WordPopupCard(popup, model::mark) {
