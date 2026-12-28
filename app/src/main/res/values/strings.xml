@@ -62,4 +62,6 @@
     <string name="stop_loading">Stop loading</string>
     <string name="clear_address">Clear address</string>
     <string name="rough_translation">Approximate: without your computer, the sentence is not taken into account</string>
+    <string name="explanation_hint">Ask about the explanation</string>
+    <string name="refining_translation">Refining by context…</string>
 </resources>

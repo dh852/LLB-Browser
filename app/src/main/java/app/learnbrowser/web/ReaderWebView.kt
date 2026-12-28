@@ -32,8 +32,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.coroutines.resume
 
-/** A word or phrase on the page. [rect] is in fractions of the visible area. */
-data class PageText(val text: String, val sentence: String, val rect: RectF)
+/**
+ * A word or phrase on the page. [rect] is in fractions of the visible area,
+ * [at] is where a tapped word starts in its [sentence].
+ */
+data class PageText(val text: String, val sentence: String, val rect: RectF, val at: Int = 0)
 
 data class PageState(val url: String, val canGoBack: Boolean, val canGoForward: Boolean)
 
@@ -301,6 +304,7 @@ class ReaderWebView(context: Context, private val listener: Listener) : WebView(
             optString("text"),
             optString("sentence"),
             RectF(side("left"), side("top"), side("right"), side("bottom")),
+            optInt("at"),
         )
     }
 

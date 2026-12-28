@@ -66,22 +66,25 @@ class ComputerAiService(
         return null
     }
 
-    override suspend fun translateWord(word: String, sentence: String, languages: LanguagePair): WordMeaning {
-        val answer = ask(current(), JSONArray().system(Prompts.word(languages)).user(Prompts.wordRequest(word, sentence)), WORD_FORMAT)
+    override suspend fun translateWord(word: String, sentence: String, at: Int, languages: LanguagePair): WordMeaning {
+        val answer = ask(current(), JSONArray().system(Prompts.word(languages)).user(Prompts.wordRequest(word, sentence, at)), WORD_FORMAT)
             .fold("") { all, piece -> all + piece }
         return parseMeaning(answer) ?: throw AiException(AiException.Reason.OTHER)
     }
 
-    override fun explain(phrase: String, sentence: String, page: PageContext, languages: LanguagePair) = askOrFind(
-        JSONArray().system(Prompts.explain(languages) + "\n\n" + Prompts.page(page))
-            .user(Prompts.explainRequest(phrase, sentence)),
-    )
+    override fun explain(
+        phrase: String, sentence: String, page: PageContext, talk: List<ChatMessage>, languages: LanguagePair,
+    ): Flow<String> {
+        val messages = JSONArray().system(Prompts.explain(languages) + "\n\n" + Prompts.page(page))
+            .user(Prompts.explainRequest(phrase, sentence))
+        // The explanation always stays: the questions are about it.
+        (talk.take(1) + talk.drop(1).takeLast(MAX_HISTORY).dropWhile { !it.fromUser }).forEach { messages.add(it) }
+        return askOrFind(messages)
+    }
 
     override fun chat(history: List<ChatMessage>, page: PageContext, languages: LanguagePair): Flow<String> {
         val messages = JSONArray().system(Prompts.chat(languages) + "\n\n" + Prompts.page(page))
-        history.takeLast(MAX_HISTORY).dropWhile { !it.fromUser }.forEach {
-            if (it.fromUser) messages.user(it.text) else messages.add("assistant", it.text)
-        }
+        history.takeLast(MAX_HISTORY).dropWhile { !it.fromUser }.forEach { messages.add(it) }
         return askOrFind(messages)
     }
 
@@ -151,6 +154,7 @@ class ComputerAiService(
     private fun JSONArray.add(role: String, text: String) = put(JSONObject().put("role", role).put("content", text))
     private fun JSONArray.system(text: String) = add("system", text)
     private fun JSONArray.user(text: String) = add("user", text)
+    private fun JSONArray.add(message: ChatMessage) = add(if (message.fromUser) "user" else "assistant", message.text)
 
     companion object {
         /** Size of the model's working memory. Page text limits in the app are chosen to fit into it. */

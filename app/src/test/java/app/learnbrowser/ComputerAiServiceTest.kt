@@ -63,7 +63,7 @@ class ComputerAiServiceTest {
         answer("""{"dictionary_form": "stressed about sth", """, """"translation": "напряжённый"}""")
         assertEquals(
             WordMeaning("stressed about sth", "напряжённый"),
-            service().translateWord("stressed", "Do you feel stressed about work?", pair),
+            service().translateWord("stressed", "Do you feel stressed about work?", 12, pair),
         )
         val request = server.takeRequest()
         val body = JSONObject(request.body!!.utf8())
@@ -71,7 +71,7 @@ class ComputerAiServiceTest {
         assertEquals("gemma", body.getString("model"))
         assertEquals(false, body.getBoolean("think"))
         assertTrue(body.has("format"))
-        assertTrue(body.toString().contains("Do you feel stressed about work?"))
+        assertTrue(body.toString().contains("Do you feel [[stressed]] about work?"))
     }
 
     @Test
@@ -90,12 +90,12 @@ class ComputerAiServiceTest {
     @Test
     fun `a stopped answer does not hang or fail`() = runBlocking {
         answer("Он ", "ушёл.")
-        assertEquals("Он ", service().explain("a", "a", page, pair).first())
+        assertEquals("Он ", service().explain("a", "a", page, emptyList(), pair).first())
     }
 
     @Test
     fun `problems get their own reasons`() {
-        suspend fun ask() { service().explain("a", "a", page, pair).toList() }
+        suspend fun ask() { service().explain("a", "a", page, emptyList(), pair).toList() }
         server.enqueue(MockResponse(code = 404, body = """{"error":"model 'gemma' not found"}"""))
         assertEquals(AiException.Reason.NO_MODEL, reasonOf { ask() })
         server.enqueue(MockResponse(code = 500, body = """{"error":"model requires more system memory (9 GiB) than is available"}"""))
@@ -121,7 +121,7 @@ class ComputerAiServiceTest {
         try {
             moved.enqueue(MockResponse(body = """{"models":[{"name":"gemma"}]}"""))
             moved.enqueue(MockResponse(body = "{\"message\":{\"content\":\"Да\"},\"done\":true}\n"))
-            assertEquals(listOf("Да"), service(finder).explain("a", "a", page, pair).toList())
+            assertEquals(listOf("Да"), service(finder).explain("a", "a", page, emptyList(), pair).toList())
             assertEquals("127.0.0.1:${moved.port}", computer?.address)
         } finally {
             moved.close()

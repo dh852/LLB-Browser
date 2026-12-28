@@ -14,10 +14,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -47,17 +45,30 @@ import app.learnbrowser.ai.ChatMessage
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ExplanationSheet(explanation: Explanation, onClose: () -> Unit, onRetry: () -> Unit, onOpenSettings: () -> Unit) =
-    ModalBottomSheet(onDismissRequest = onClose) { ExplanationContent(explanation, onRetry, onOpenSettings) }
+fun ExplanationSheet(
+    explanation: Explanation,
+    onClose: () -> Unit,
+    onAsk: (String) -> Unit,
+    onRetry: () -> Unit,
+    onOpenSettings: () -> Unit,
+) = ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ExplanationContent(explanation, onAsk, onRetry, onOpenSettings)
+}
 
 @Composable
-fun ExplanationContent(explanation: Explanation, onRetry: () -> Unit, onOpenSettings: () -> Unit) = Column(
-    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
-) {
-    Text(explanation.phrase, style = MaterialTheme.typography.titleLarge)
-    AnswerText(explanation.answer, onOpenSettings, onRetry)
-}
+fun ExplanationContent(explanation: Explanation, onAsk: (String) -> Unit, onRetry: () -> Unit, onOpenSettings: () -> Unit) =
+    Column(Modifier.imePadding().padding(horizontal = 24.dp)) {
+        Text(explanation.phrase, style = MaterialTheme.typography.titleLarge)
+        Conversation(
+            explanation.talk, explanation.answer, Modifier.weight(1f, fill = false),
+            // The explanation is read from its beginning; answers to questions are followed to the end.
+            follow = explanation.talk.size > 1, onRetry, onOpenSettings,
+        )
+        // Without an explanation there is nothing to ask about yet.
+        if (explanation.talk.isNotEmpty()) {
+            MessageField(R.string.explanation_hint, enabled = explanation.answer == null, onAsk)
+        }
+    }
 
 @Composable
 private fun AnswerText(answer: Answer, onOpenSettings: () -> Unit, onRetry: () -> Unit) {
@@ -108,12 +119,6 @@ fun ChatContent(
     onClear: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    var draft by rememberSaveable { mutableStateOf("") }
-    val list = rememberLazyListState()
-    LaunchedEffect(messages.size, answer) {
-        val count = list.layoutInfo.totalItemsCount
-        if (count > 0) list.scrollToItem(count - 1, Int.MAX_VALUE / 2)
-    }
     Column(Modifier.fillMaxHeight(0.92f).imePadding().padding(horizontal = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -128,37 +133,60 @@ fun ChatContent(
                 IconButton(onClear) { Icon(painterResource(R.drawable.ic_delete), stringResource(R.string.clear_chat)) }
             }
         }
-        LazyColumn(
-            Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp),
-            state = list,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            items(messages) { message ->
-                if (message.fromUser) {
-                    Box(Modifier.fillMaxWidth(), Alignment.CenterEnd) {
-                        Text(
-                            message.text,
-                            Modifier
-                                .widthIn(max = 300.dp)
-                                .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(16.dp))
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        )
-                    }
-                } else {
-                    SelectionContainer { Text(message.text, style = MaterialTheme.typography.bodyLarge) }
+        Conversation(messages, answer, Modifier.weight(1f), follow = true, onRetry, onOpenSettings)
+        MessageField(R.string.chat_hint, enabled = answer?.running != true, onSend)
+    }
+}
+
+@Composable
+private fun Conversation(
+    messages: List<ChatMessage>,
+    answer: Answer?,
+    modifier: Modifier,
+    follow: Boolean,
+    onRetry: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    val list = rememberLazyListState()
+    LaunchedEffect(messages.size, answer) {
+        val count = list.layoutInfo.totalItemsCount
+        if (follow && count > 0) list.scrollToItem(count - 1, Int.MAX_VALUE / 2)
+    }
+    LazyColumn(
+        modifier.fillMaxWidth().padding(vertical = 8.dp),
+        state = list,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        items(messages) { message ->
+            if (message.fromUser) {
+                Box(Modifier.fillMaxWidth(), Alignment.CenterEnd) {
+                    Text(
+                        message.text,
+                        Modifier
+                            .widthIn(max = 300.dp)
+                            .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(16.dp))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
                 }
+            } else {
+                SelectionContainer { Text(message.text, style = MaterialTheme.typography.bodyLarge) }
             }
-            if (answer != null) item { Column { AnswerText(answer, onOpenSettings, onRetry) } }
         }
-        Row(Modifier.padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                draft, { draft = it }, Modifier.weight(1f),
-                placeholder = { Text(stringResource(R.string.chat_hint)) }, maxLines = 5,
-            )
-            IconButton({ onSend(draft); draft = "" }, enabled = draft.isNotBlank() && answer?.running != true) {
-                Icon(painterResource(R.drawable.ic_send), stringResource(R.string.send))
-            }
+        if (answer != null) item { Column { AnswerText(answer, onOpenSettings, onRetry) } }
+    }
+}
+
+@Composable
+private fun MessageField(hint: Int, enabled: Boolean, onSend: (String) -> Unit) {
+    var draft by rememberSaveable { mutableStateOf("") }
+    Row(Modifier.padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            draft, { draft = it }, Modifier.weight(1f),
+            placeholder = { Text(stringResource(hint)) }, maxLines = 5,
+        )
+        IconButton({ onSend(draft); draft = "" }, enabled = enabled && draft.isNotBlank()) {
+            Icon(painterResource(R.drawable.ic_send), stringResource(R.string.send))
         }
     }
 }

@@ -91,8 +91,14 @@ private fun CardContent(popup: WordPopup, onMark: (WordStatus) -> Unit, onExplai
                 else -> CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
             }
         }
-        if (popup.rough && popup.translation != null) {
-            Text(stringResource(R.string.rough_translation), color = Color(0xFFB5B8BF), fontSize = 12.sp, textAlign = TextAlign.Center)
+        val note = when {
+            popup.translation == null -> null
+            popup.refining -> R.string.refining_translation
+            popup.rough -> R.string.rough_translation
+            else -> null
+        }
+        if (note != null) {
+            Text(stringResource(note), color = Color(0xFFB5B8BF), fontSize = 12.sp, textAlign = TextAlign.Center)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             CardButton(R.drawable.ic_check, R.string.mark_known, KnownColor, popup.status == WordStatus.KNOWN) {

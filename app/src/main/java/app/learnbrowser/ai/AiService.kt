@@ -18,10 +18,16 @@ data class ChatMessage(val fromUser: Boolean, val text: String)
  * user's own computer; a server, if there is one later, would be a second implementation.
  */
 interface AiService {
-    suspend fun translateWord(word: String, sentence: String, languages: LanguagePair): WordMeaning
+    /** [at] is where the word starts in the sentence. */
+    suspend fun translateWord(word: String, sentence: String, at: Int, languages: LanguagePair): WordMeaning
 
-    /** Emits the growing answer piece by piece. */
-    fun explain(phrase: String, sentence: String, page: PageContext, languages: LanguagePair): Flow<String>
+    /**
+     * Emits the growing answer piece by piece. [talk] is empty for the explanation itself; later it
+     * holds that explanation and what followed, and the answer is to its last message.
+     */
+    fun explain(
+        phrase: String, sentence: String, page: PageContext, talk: List<ChatMessage>, languages: LanguagePair,
+    ): Flow<String>
 
     /** Emits the growing answer to the last message of [history] piece by piece. */
     fun chat(history: List<ChatMessage>, page: PageContext, languages: LanguagePair): Flow<String>

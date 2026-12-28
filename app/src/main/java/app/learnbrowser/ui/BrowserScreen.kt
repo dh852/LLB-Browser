@@ -197,7 +197,7 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
 
     model.explanation?.let {
         ExplanationSheet(
-            it, model::closeExplanation, onRetry = model::explainAgain,
+            it, model::closeExplanation, onAsk = model::askAboutExplanation, onRetry = model::continueExplanation,
             onOpenSettings = { model.closeExplanation(); model.openSettings() },
         )
     }

@@ -189,6 +189,7 @@
     return [a, b];
   }
 
+  /** The sentence with this piece of text, and where in it the piece starts. */
   function sentenceAround(text, start, end) {
     const from = Math.max(0, text.lastIndexOf('\n', start - 1) + 1, start - 600);
     let to = text.indexOf('\n', end);
@@ -204,7 +205,8 @@
         if (sEnd >= end - from) { b = sEnd; break; }
       }
     }
-    return chunk.slice(a, b).replace(/\s+/g, ' ').trim();
+    const oneLine = (s) => s.replace(/\s+/g, ' ').trimStart();
+    return { sentence: oneLine(chunk.slice(a, b)).trimEnd(), at: oneLine(chunk.slice(a, start - from)).length };
   }
 
   function tidy(text) {
@@ -341,7 +343,7 @@
       anchor = { node: range.startContainer, offset: range.startOffset };
       return {
         text: flat.text.slice(bounds[0], bounds[1]),
-        sentence: sentenceAround(flat.text, bounds[0], bounds[1]),
+        ...sentenceAround(flat.text, bounds[0], bounds[1]),
         rect: fractions(hit),
       };
     }
@@ -361,7 +363,7 @@
       const flat = flatten(blockOf(range.startContainer, pass), pass);
       const a = indexOf(flat, range.startContainer, range.startOffset);
       const b = indexOf(flat, range.endContainer, range.endOffset);
-      if (a >= 0) sentence = sentenceAround(flat.text, a, b >= a ? b : a);
+      if (a >= 0) ({ sentence } = sentenceAround(flat.text, a, b >= a ? b : a));
     }
     return { text, sentence, rect: fractions(range.getBoundingClientRect()) };
   }

@@ -61,4 +61,6 @@
     <string name="stop_loading">Остановить загрузку</string>
     <string name="clear_address">Стереть адрес</string>
     <string name="rough_translation">Примерно: без компьютера перевод не учитывает фразу</string>
+    <string name="explanation_hint">Уточнить по объяснению</string>
+    <string name="refining_translation">Уточняю по контексту…</string>
 </resources>

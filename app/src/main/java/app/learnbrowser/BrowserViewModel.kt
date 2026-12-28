@@ -42,12 +42,21 @@ data class WordPopup(
     val failed: Boolean = false,
     /** Translated by the phone without looking at the sentence, and nothing better is coming. */
     val rough: Boolean = false,
+    /** The computer is still looking for the exact meaning in this sentence. */
+    val refining: Boolean = false,
     val status: WordStatus? = null,
 )
 
 data class Answer(val text: String = "", val running: Boolean = true, val error: AiException.Reason? = null)
 
-data class Explanation(val phrase: String, val answer: Answer = Answer())
+/** [talk] is the finished explanation and the questions about it; [answer] is being written or has failed. */
+data class Explanation(
+    val phrase: String,
+    val sentence: String,
+    val page: PageContext,
+    val talk: List<ChatMessage> = emptyList(),
+    val answer: Answer? = null,
+)
 
 class BrowserViewModel(
     application: Application,
@@ -91,7 +100,6 @@ class BrowserViewModel(
 
     private var wordJob: Job? = null
     private var explainJob: Job? = null
-    private var explainAgain: () -> Unit = {}
     private var chatJob: Job? = null
 
     val systemLanguage: Language get() = settings.native
@@ -174,7 +182,7 @@ class BrowserViewModel(
         val pair = languages ?: return
         wordJob?.cancel()
         val saved = words.find(found.text, pair.target)
-        popup = WordPopup(found.text, found.sentence, found.rect, status = saved?.status)
+        popup = WordPopup(found.text, found.sentence, found.rect, status = saved?.status, refining = computer != null)
         wordJob = viewModelScope.launch {
             // The offline translation appears at once; AI then replaces it with the exact meaning.
             launch {
@@ -186,12 +194,12 @@ class BrowserViewModel(
                 }
             }
             if (computer != null) {
-                val exact = ignoringFailure { ai.translateWord(found.text, found.sentence, pair) }
+                val exact = ignoringFailure { ai.translateWord(found.text, found.sentence, found.at, pair) }
                 popup = popup?.let {
                     if (exact != null) {
-                        it.copy(title = exact.dictionaryForm, translation = exact.translation, failed = false)
+                        it.copy(title = exact.dictionaryForm, translation = exact.translation, failed = false, refining = false)
                     } else {
-                        it.copy(failed = it.translation == null, rough = true)
+                        it.copy(failed = it.translation == null, rough = true, refining = false)
                     }
                 }
             }
@@ -231,17 +239,30 @@ class BrowserViewModel(
     }
 
     fun explain(phrase: String, sentence: String, page: PageContext) {
-        val pair = languages ?: return
         closePopup()
-        explainJob?.cancel()
-        explanation = Explanation(phrase)
-        explainAgain = { explain(phrase, sentence, page) }
-        explainJob = viewModelScope.launch {
-            collect(ai.explain(phrase, sentence, page, pair)) { explanation = explanation?.copy(answer = it) }
-        }
+        explanation = Explanation(phrase, sentence, page)
+        continueExplanation()
     }
 
-    fun explainAgain() = explainAgain.invoke()
+    fun askAboutExplanation(question: String) {
+        explanation = explanation?.let { it.copy(talk = it.talk + ChatMessage(fromUser = true, text = question.trim())) }
+        continueExplanation()
+    }
+
+    /** Also asks again after an error. */
+    fun continueExplanation() {
+        val pair = languages ?: return
+        val asked = explanation ?: return
+        explainJob?.cancel()
+        explainJob = viewModelScope.launch {
+            val answer = collect(ai.explain(asked.phrase, asked.sentence, asked.page, asked.talk, pair)) {
+                explanation = asked.copy(answer = it)
+            }
+            if (answer.error == null) {
+                explanation = asked.copy(talk = asked.talk + ChatMessage(fromUser = false, text = answer.text), answer = null)
+            }
+        }
+    }
 
     fun closeExplanation() {
         explainJob?.cancel()

@@ -57,6 +57,15 @@ test('tap returns the word, its sentence and its place', async () => {
   assert.ok(w.rect.top > 0 && w.rect.bottom < 0.3 && w.rect.left < w.rect.right);
 });
 
+test('the place of a word that occurs twice is told', async () => {
+  const page = await open('<p>Hello.  You have\n <b>to</b> get used <i>to</i> it.</p>');
+  const w = await page.evaluate(() => {
+    const b = document.querySelector('i').getBoundingClientRect();
+    return window.__reader.wordAt((b.left + b.width / 2) / innerWidth, (b.top + b.height / 2) / innerHeight, 'en');
+  });
+  assert.deepEqual([w.text, w.sentence, w.at], ['to', 'You have to get used to it.', 21]);
+});
+
 test('word split by inline tags is returned whole', async () => {
   const page = await open("<p>She was <i>un</i>believably kind, wasn't she?</p>");
   assert.equal((await tap(page, 'believably')).text, 'unbelievably');

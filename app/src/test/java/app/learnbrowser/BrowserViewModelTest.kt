@@ -47,11 +47,14 @@ class BrowserViewModelTest {
             if (translates) "напряжённый" else error("no pack")
     }
     private val ai = object : AiService {
-        override suspend fun translateWord(word: String, sentence: String, languages: LanguagePair) =
+        override suspend fun translateWord(word: String, sentence: String, at: Int, languages: LanguagePair) =
             WordMeaning("stressed about sth", "в стрессе")
 
-        override fun explain(phrase: String, sentence: String, page: PageContext, languages: LanguagePair) =
-            flowOf("Это ", "значит")
+        override fun explain(
+            phrase: String, sentence: String, page: PageContext, talk: List<ChatMessage>, languages: LanguagePair,
+        ): Flow<String> =
+            if (chatFails) flow { throw AiException(AiException.Reason.COMPUTER_OFF) }
+            else flowOf("Это ", "значит ${talk.size}")
 
         override fun chat(history: List<ChatMessage>, page: PageContext, languages: LanguagePair): Flow<String> =
             if (chatFails) flow { throw AiException(AiException.Reason.COMPUTER_OFF) } else flowOf("Ответ ${history.size}")
@@ -105,7 +108,21 @@ class BrowserViewModelTest {
     fun `explanation is put together from pieces`() {
         val model = ready()
         model.explain("stressed", "I am stressed.", page)
-        assertEquals(Answer("Это значит", running = false), model.explanation?.answer)
+        assertNull(model.explanation?.answer)
+        assertEquals(listOf("Это значит 0"), model.explanation?.talk?.map { it.text })
+    }
+
+    @Test
+    fun `explanation can be asked about, also again after an error`() {
+        val model = ready()
+        model.explain("stressed", "I am stressed.", page)
+        chatFails = true
+        model.askAboutExplanation(" А почему? ")
+        assertEquals(AiException.Reason.COMPUTER_OFF, model.explanation?.answer?.error)
+        chatFails = false
+        model.continueExplanation()
+        assertNull(model.explanation?.answer)
+        assertEquals(listOf("Это значит 0", "А почему?", "Это значит 2"), model.explanation?.talk?.map { it.text })
     }
 
     @Test
