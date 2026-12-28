@@ -2,6 +2,7 @@ package app.learnbrowser
 
 import android.net.Uri
 import android.os.Looper
+import android.view.MotionEvent
 import android.webkit.TestWebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebViewClient
@@ -25,6 +26,7 @@ import java.util.concurrent.TimeUnit
 @RunWith(RobolectricTestRunner::class)
 class PageLoadingTest {
     private var problem: LoadProblem? = null
+    private var taps = 0
     private lateinit var web: ReaderWebView
     private val opened get() = shadowOf(web).lastLoadedUrl
 
@@ -33,7 +35,9 @@ class PageLoadingTest {
         web = ReaderWebView(
             ApplicationProvider.getApplicationContext(),
             object : ReaderWebView.Listener {
-                override fun onTap(x: Float, y: Float) = Unit
+                override fun onTap(x: Float, y: Float) {
+                    taps++
+                }
                 override fun onMoved() = Unit
                 override fun onExplainSelection() = Unit
                 override fun onPageChanged(page: PageState) = Unit
@@ -117,6 +121,22 @@ class PageLoadingTest {
         assertEquals("https://m.fanfiction.net/s/1", opened)
         // The site's own link to its desktop version keeps working.
         assertFalse(client.shouldOverrideUrlLoading(web, request("https://www.fanfiction.net/s/1", true)))
+    }
+
+    @Test
+    fun `taps reach the app only while translating`() {
+        web.right = 100
+        web.bottom = 100
+        fun tap() = listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP).forEach {
+            web.onTouchEvent(MotionEvent.obtain(0, 10, it, 50f, 50f, 0))
+        }
+        tap()
+        assertEquals(0, taps)
+        assertTrue(shadowOf(web).lastEvaluatedJavascript.contains("uncover(0.5, 0.5)"))
+        web.translating = true
+        tap()
+        tap()
+        assertEquals(2, taps)
     }
 
     private val client get() = shadowOf(web).webViewClient

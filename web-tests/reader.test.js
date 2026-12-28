@@ -237,3 +237,45 @@ test('text that appears later is marked too, and nothing on the page moves', asy
   assert.deepEqual(await marks(page), [['stressed', 'stressed'], []]);
   assert.equal(await width(), before);
 });
+
+const over = 'position:absolute;top:0;left:0;width:100%;height:300px;border:0';
+/** What is under the middle of the word: for the page itself, as a long press sees it. */
+const under = (page) => page.evaluate(() => {
+  const b = document.querySelector('b').getBoundingClientRect();
+  const x = b.left + b.width / 2;
+  const y = b.top + b.height / 2;
+  window.__reader.uncover(x / innerWidth, y / innerHeight);
+  return document.elementFromPoint(x, y).tagName;
+});
+
+test('empty ad frames over the text do not get in the way', async () => {
+  const page = await open(`<p>I feel <b>stressed</b> today.</p><ins><iframe style="${over}"></iframe></ins>`);
+  assert.equal((await tap(page, 'stressed')).text, 'stressed');
+  assert.equal(await under(page), 'B');
+});
+
+test('text the page does not give to the finger can be translated', async () => {
+  const page = await open('<p style="pointer-events:none">I feel <b>stressed</b> today.</p>');
+  assert.equal((await tap(page, 'stressed')).text, 'stressed');
+  const link = await open(`<p>I feel <b>stressed</b> today.</p><a href="#x" style="${over}"></a>`);
+  assert.equal((await tap(link, 'stressed')).text, 'stressed');
+  assert.equal(await under(link), 'A', 'the link still works');
+});
+
+test('text hidden under a menu or an ad at the edge is left alone', async () => {
+  for (const cover of [`<div style="${over};background:#fff"></div>`, `<iframe style="${over};position:fixed"></iframe>`]) {
+    const page = await open(`<p>I feel <b>stressed</b> today.</p>${cover}`);
+    assert.equal(await tap(page, 'stressed'), null);
+    assert.notEqual(await under(page), 'B');
+  }
+});
+
+test('text that may not be selected can be selected after a touch', async () => {
+  const page = await open('<div style="-webkit-user-select:none"><p>I feel <b>stressed</b> today.</p></div>');
+  await under(page);
+  const text = await page.evaluate(() => {
+    getSelection().selectAllChildren(document.querySelector('p'));
+    return getSelection().toString().trim();
+  });
+  assert.equal(text, 'I feel stressed today.');
+});

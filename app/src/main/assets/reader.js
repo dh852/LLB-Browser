@@ -256,6 +256,7 @@
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
       highlightReady = true;
     }
+    if (!ranges.length) { CSS.highlights.delete(name); return; }
     const marks = new Highlight();
     for (const r of ranges) marks.add(r);
     CSS.highlights.set(name, marks);
@@ -293,9 +294,7 @@
     const onDark = [];
     if (learning && document.body) {
       const lightText = new Map();
-      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (n) =>
-        n.nodeType === Node.TEXT_NODE ? NodeFilter.FILTER_ACCEPT
-          : SKIP.has(n.tagName.toUpperCase()) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP);
+      const walker = readableText();
       while (walker.nextNode()) {
         const node = walker.currentNode;
         for (const m of node.data.matchAll(learning)) {
@@ -317,14 +316,96 @@
     return 0.3 * r + 0.59 * g + 0.11 * b > 140;
   }
 
+  function readableText() {
+    return document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (n) =>
+      n.nodeType === Node.TEXT_NODE ? NodeFilter.FILTER_ACCEPT
+        : SKIP.has(n.tagName.toUpperCase()) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP);
+  }
+
+  /** The letter drawn at a point, whatever lies over it. */
+  function letterAt(x, y) {
+    const inside = (r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    const range = document.createRange();
+    const covers = (node, start, end) => {
+      range.setStart(node, start);
+      range.setEnd(node, end);
+      return [...range.getClientRects()].some(inside);
+    };
+    const pass = newPass();
+    const walker = readableText();
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      range.selectNodeContents(node);
+      if (!inside(range.getBoundingClientRect()) || !pass.styleOf(node.parentElement).visible) continue;
+      for (const m of node.data.matchAll(/\S+/g)) {
+        if (!covers(node, m.index, m.index + m[0].length)) continue;
+        for (let i = m.index; i < m.index + m[0].length; i++) {
+          if (covers(node, i, i + 1)) return { node, offset: i };
+        }
+      }
+    }
+    return null;
+  }
+
+  function isFixed(el) {
+    for (let e = el; e; e = e.parentElement) if (getComputedStyle(e).position === 'fixed') return true;
+    return false;
+  }
+
+  /** Whether something the user can see lies over this text, such as a menu or an ad stuck to the edge. */
+  function isCovered(node, x, y) {
+    for (const el of document.elementsFromPoint(x, y)) {
+      if (el.contains(node)) return false;
+      const s = getComputedStyle(el);
+      const alpha = Number((s.backgroundColor.match(/rgba\(.*,\s*([\d.]+)\)/) || [0, 1])[1]);
+      if (alpha > 0.05 || s.backgroundImage !== 'none' || /^(IMG|VIDEO|CANVAS)$/.test(el.tagName) || isFixed(el)) return true;
+    }
+    return false;
+  }
+
+  /** The letter at a point where the page does not offer its text by itself. */
+  function hiddenLetterAt(x, y) {
+    const letter = letterAt(x, y);
+    return letter && !isCovered(letter.node, x, y) ? letter : null;
+  }
+
+  function toPage(fx, fy) {
+    const v = viewport();
+    return [v.left + fx * v.width, v.top + fy * v.height];
+  }
+
+  /**
+   * Called when a finger touches the screen. Ads leave empty transparent frames over the text, and some
+   * pages forbid selecting it; both would stop a long press from selecting the word under the finger.
+   */
+  function uncover(fx, fy) {
+    const [x, y] = toPage(fx, fy);
+    const top = document.elementFromPoint(x, y);
+    if (!top || top.closest(NOT_TEXT)) return;
+    const letter = hiddenLetterAt(x, y);
+    if (!letter) return;
+    for (let i = 0; i < 5; i++) {
+      const el = document.elementFromPoint(x, y);
+      if (!el || !/^(IFRAME|INS)$/.test(el.tagName) || el.contains(letter.node)) break;
+      el.style.setProperty('pointer-events', 'none', 'important');
+    }
+    const parent = letter.node.parentElement;
+    if (getComputedStyle(parent).webkitUserSelect === 'none') {
+      for (const el of [blockOf(letter.node, newPass()), parent]) {
+        el.style.setProperty('-webkit-user-select', 'text', 'important');
+      }
+    }
+  }
+
   /** Word under a point given as fractions of the screen, or null. */
   function wordAt(fx, fy, lang) {
-    const v = viewport();
-    const x = v.left + fx * v.width;
-    const y = v.top + fy * v.height;
+    const [x, y] = toPage(fx, fy);
     const el = document.elementFromPoint(x, y);
     if (!el || el.closest(NOT_TEXT)) return null;
-    const caret = caretAt(x, y);
+    return wordNear(caretAt(x, y), x, y, lang) || wordNear(hiddenLetterAt(x, y), x, y, lang);
+  }
+
+  function wordNear(caret, x, y, lang) {
     if (!caret || caret.node.nodeType !== Node.TEXT_NODE) return null;
     const pass = newPass();
     const flat = flatten(blockOf(caret.node, pass), pass);
@@ -406,6 +487,10 @@
   onMove();
 
   Object.defineProperty(window, '__reader', {
-    value: Object.freeze({ wordAt, selection, seenText, seenAround, setLearning, clear: () => highlight(null) }),
+    value: Object.freeze({
+      wordAt, selection, seenText, seenAround, setLearning, uncover,
+      clear: () => highlight(null),
+      deselect: () => window.getSelection().removeAllRanges(),
+    }),
   });
 })();

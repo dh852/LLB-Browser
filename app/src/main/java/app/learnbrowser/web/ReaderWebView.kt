@@ -95,7 +95,7 @@ class ReaderWebView(context: Context, private val listener: Listener) : WebView(
         markLearning()
     }
 
-    private fun markLearning() = evaluateJavascript("window.__reader && __reader.setLearning($learning)", null)
+    private fun markLearning() = callReader("setLearning($learning)")
 
     private fun startReader() {
         evaluateJavascript(readerScript, null)
@@ -105,15 +105,24 @@ class ReaderWebView(context: Context, private val listener: Listener) : WebView(
     /** Taps go to [Listener.onTap] and do not press links and buttons. */
     var translating = false
 
-    /** The selection menu is open; a tap then goes to the page, which ends the selection. */
+    /** The selection menu is open; a tap then only ends the selection. */
     private var selecting = false
     private var tapTaken = false
 
     private val gestures = GestureDetector(
         context,
         object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent): Boolean {
+                if (width > 0 && height > 0) callReader("uncover(${e.x / width}, ${e.y / height})")
+                return false
+            }
+
             override fun onSingleTapUp(e: MotionEvent): Boolean {
-                if (translating && !selecting && width > 0 && height > 0) {
+                if (selecting) {
+                    selecting = false
+                    // The page may not end the selection itself, for example when the tap lands on an ad.
+                    callReader("deselect()")
+                } else if (translating && width > 0 && height > 0) {
                     tapTaken = true
                     listener.onTap(e.x / width, e.y / height)
                 }
@@ -287,7 +296,9 @@ class ReaderWebView(context: Context, private val listener: Listener) : WebView(
     /** Text read so far, around the last tapped or selected text. */
     suspend fun seenAround(maxChars: Int): PageContext = ask("seenAround($maxChars)").toContext()
 
-    fun clearHighlight() = evaluateJavascript("window.__reader && __reader.clear()", null)
+    fun clearHighlight() = callReader("clear()")
+
+    private fun callReader(call: String) = evaluateJavascript("window.__reader && __reader.$call", null)
 
     private suspend fun ask(call: String): JSONObject? = suspendCancellableCoroutine { continuation ->
         evaluateJavascript("window.__reader ? __reader.$call : null") { result ->

@@ -94,13 +94,18 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
             object : ReaderWebView.Listener {
                 override fun onTap(x: Float, y: Float) {
                     // The first tap outside the pop-up only closes it.
-                    if (model.popup != null) return model.closePopup()
+                    if (model.popup != null) {
+                        model.closePopup()
+                        return view.clearHighlight()
+                    }
                     val language = model.languages?.target?.code ?: return
                     scope.launch { view.wordAt(x, y, language)?.let(model::openPopup) }
                 }
 
                 override fun onMoved() {
-                    if (model.popup != null) model.closePopup()
+                    if (model.popup == null) return
+                    model.closePopup()
+                    view.clearHighlight()
                 }
 
                 override fun onExplainSelection() {
