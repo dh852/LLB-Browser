@@ -11,7 +11,8 @@ import androidx.lifecycle.viewModelScope
 import app.learnbrowser.ai.AiException
 import app.learnbrowser.ai.AiService
 import app.learnbrowser.ai.ChatMessage
-import app.learnbrowser.ai.ClaudeAiService
+import app.learnbrowser.ai.Computer
+import app.learnbrowser.ai.ComputerAiService
 import app.learnbrowser.ai.LanguagePair
 import app.learnbrowser.ai.PageContext
 import app.learnbrowser.data.Language
@@ -28,6 +29,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
 enum class Screen { ONBOARDING, BROWSER, SETTINGS, WORDS }
+
+enum class ComputerSearch { IDLE, RUNNING, NOT_FOUND, NO_MODELS }
 
 data class WordPopup(
     /** The word as it stands in the text; saved words are looked up by it. */
@@ -50,13 +53,18 @@ class BrowserViewModel(
     private val words: WordStore,
     private val translator: QuickTranslator,
     private val ai: AiService,
+    private val computers: ComputerAiService?,
 ) : AndroidViewModel(application) {
     @Suppress("unused") // Used by the framework.
     constructor(application: Application) : this(application, Settings(application))
 
     private constructor(application: Application, settings: Settings) : this(
-        application, settings, WordStore(application), MlKitTranslator(),
-        ClaudeAiService(settings::apiKey, settings::model),
+        application, settings,
+        ComputerAiService(settings::computer, onMoved = { settings.computer = it }),
+    )
+
+    private constructor(application: Application, settings: Settings, computers: ComputerAiService) : this(
+        application, settings, WordStore(application), MlKitTranslator(), ai = computers, computers = computers,
     )
 
     var screen by mutableStateOf(if (settings.target == null) Screen.ONBOARDING else Screen.BROWSER)
@@ -77,14 +85,19 @@ class BrowserViewModel(
 
     private var wordJob: Job? = null
     private var explainJob: Job? = null
+    private var explainAgain: () -> Unit = {}
     private var chatJob: Job? = null
 
     val systemLanguage: Language get() = settings.native
     var translateOnTap by mutableStateOf(settings.translateOnTap)
         private set
-    var hasKey by mutableStateOf(settings.apiKey.isNotEmpty())
+    var computer by mutableStateOf(settings.computer)
         private set
-    var model by mutableStateOf(settings.model)
+    var search by mutableStateOf(ComputerSearch.IDLE)
+        private set
+
+    /** Models on the computer, for the choice in the settings. */
+    var models by mutableStateOf(emptyList<String>())
         private set
     val lastUrl: String? get() = settings.lastUrl
 
@@ -97,14 +110,47 @@ class BrowserViewModel(
         viewModelScope.launch { ignoringFailure { translator.prepare(pair) } }
     }
 
-    fun saveApiKey(key: String) {
-        settings.apiKey = key
-        hasKey = key.isNotBlank()
+    fun findComputer() = lookForComputer { find() }
+
+    fun connectTo(input: String) = lookForComputer {
+        ComputerAiService.normalizeAddress(input)?.let { address -> models(address)?.let { address to it } }
     }
 
-    fun chooseModel(value: String) {
-        settings.model = value
-        model = value
+    private fun lookForComputer(look: suspend ComputerAiService.() -> Pair<String, List<String>>?) {
+        if (search == ComputerSearch.RUNNING) return
+        search = ComputerSearch.RUNNING
+        viewModelScope.launch {
+            val found = computers?.look()
+            models = found?.second.orEmpty()
+            search = when {
+                found == null -> ComputerSearch.NOT_FOUND
+                models.isEmpty() -> ComputerSearch.NO_MODELS
+                else -> ComputerSearch.IDLE
+            }
+            if (found != null && models.isNotEmpty()) {
+                use(Computer(found.first, computer?.model?.takeIf { it in models } ?: models.first()))
+            }
+        }
+    }
+
+    /** Refreshes what the settings show; the address may have changed since they were last open. */
+    fun openSettings() {
+        screen = Screen.SETTINGS
+        computer = settings.computer
+        search = ComputerSearch.IDLE
+        val address = computer?.address ?: return
+        viewModelScope.launch { models = computers?.models(address).orEmpty() }
+    }
+
+    fun chooseModel(name: String) {
+        computer?.let { use(it.copy(model = name)) }
+    }
+
+    fun forgetComputer() = use(null)
+
+    private fun use(value: Computer?) {
+        settings.computer = value
+        computer = value
     }
 
     fun toggleTranslateOnTap() {
@@ -127,10 +173,10 @@ class BrowserViewModel(
             launch {
                 val quick = ignoringFailure { translator.translate(found.text, pair) }
                 popup = popup?.let {
-                    if (it.translation != null) it else it.copy(translation = quick, failed = quick == null && !hasKey)
+                    if (it.translation != null) it else it.copy(translation = quick, failed = quick == null && computer == null)
                 }
             }
-            if (hasKey) {
+            if (computer != null) {
                 val exact = ignoringFailure { ai.translateWord(found.text, found.sentence, pair) }
                 popup = popup?.let {
                     if (exact != null) {
@@ -175,10 +221,13 @@ class BrowserViewModel(
         closePopup()
         explainJob?.cancel()
         explanation = Explanation(phrase)
+        explainAgain = { explain(phrase, sentence, page) }
         explainJob = viewModelScope.launch {
             collect(ai.explain(phrase, sentence, page, pair)) { explanation = explanation?.copy(answer = it) }
         }
     }
+
+    fun explainAgain() = explainAgain.invoke()
 
     fun closeExplanation() {
         explainJob?.cancel()

@@ -14,8 +14,8 @@ data class WordMeaning(val dictionaryForm: String, val translation: String)
 data class ChatMessage(val fromUser: Boolean, val text: String)
 
 /**
- * Everything the app needs from AI. Now it talks to Claude directly with the user's key;
- * when the project has a server, a second implementation of this interface replaces that.
+ * Everything the app needs from AI. Answers come from a model on the
+ * user's own computer; a server, if there is one later, would be a second implementation.
  */
 interface AiService {
     suspend fun translateWord(word: String, sentence: String, languages: LanguagePair): WordMeaning
@@ -28,5 +28,5 @@ interface AiService {
 }
 
 class AiException(val reason: Reason, cause: Throwable? = null) : Exception(reason.name, cause) {
-    enum class Reason { NO_KEY, BAD_KEY, NO_CREDIT_OR_LIMIT, OFFLINE, REFUSED, OTHER }
+    enum class Reason { NOT_SET_UP, COMPUTER_OFF, NO_MODEL, NOT_ENOUGH_MEMORY, OTHER }
 }

@@ -28,18 +28,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.learnbrowser.BrowserViewModel
+import app.learnbrowser.ComputerSearch
 import app.learnbrowser.R
+import app.learnbrowser.ai.Computer
 import app.learnbrowser.data.SavedWord
-import app.learnbrowser.data.Settings
 import app.learnbrowser.data.WordStatus
 
 @Composable
@@ -72,29 +71,56 @@ fun SettingsScreen(model: BrowserViewModel, onBack: () -> Unit) = SubScreen(stri
 
         Text(stringResource(R.string.ai), style = MaterialTheme.typography.titleMedium)
         Text(stringResource(R.string.ai_note), style = MaterialTheme.typography.bodyMedium)
-        if (model.hasKey) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.key_saved), Modifier.weight(1f))
-                TextButton({ model.saveApiKey("") }) { Text(stringResource(R.string.remove_key)) }
-            }
-        } else {
-            var key by remember { mutableStateOf("") }
-            OutlinedTextField(
-                key, { key = it }, Modifier.fillMaxWidth(),
-                label = { Text(stringResource(R.string.api_key)) },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-            )
-            Button({ model.saveApiKey(key) }, enabled = key.isNotBlank()) { Text(stringResource(R.string.save)) }
-        }
+        ComputerSection(
+            model.computer, model.models, model.search,
+            model::findComputer, model::connectTo, model::chooseModel, model::forgetComputer,
+        )
+    }
+}
 
+@Composable
+fun ComputerSection(
+    computer: Computer?,
+    models: List<String>,
+    search: ComputerSearch,
+    onFind: () -> Unit,
+    onConnect: (String) -> Unit,
+    onChooseModel: (String) -> Unit,
+    onForget: () -> Unit,
+) {
+    if (computer != null) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.computer_connected, computer.address), Modifier.weight(1f))
+            TextButton(onForget) { Text(stringResource(R.string.forget_computer)) }
+        }
         Text(stringResource(R.string.ai_model), style = MaterialTheme.typography.titleMedium)
-        val labels = listOf(R.string.model_best, R.string.model_middle, R.string.model_cheap)
-        Settings.AI_MODELS.zip(labels).forEach { (id, label) ->
-            Row(Modifier.fillMaxWidth().clickable { model.chooseModel(id) }, verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(model.model == id, onClick = null, Modifier.padding(12.dp))
-                Text(stringResource(label))
+        // When the computer is off its list is not known; the chosen model still shows.
+        models.ifEmpty { listOf(computer.model) }.forEach { name ->
+            Row(Modifier.fillMaxWidth().clickable { onChooseModel(name) }, verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(computer.model == name, onClick = null, Modifier.padding(12.dp))
+                Text(name)
             }
+        }
+        return
+    }
+    val running = search == ComputerSearch.RUNNING
+    Button(onFind, enabled = !running) {
+        Text(stringResource(if (running) R.string.searching else R.string.find_computer))
+    }
+    val problem = when (search) {
+        ComputerSearch.NOT_FOUND -> R.string.computer_not_found
+        ComputerSearch.NO_MODELS -> R.string.computer_without_models
+        else -> null
+    }
+    if (problem != null) Text(stringResource(problem), color = MaterialTheme.colorScheme.error)
+    var address by rememberSaveable { mutableStateOf("") }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            address, { address = it }, Modifier.weight(1f),
+            label = { Text(stringResource(R.string.computer_address)) }, singleLine = true,
+        )
+        TextButton({ onConnect(address) }, enabled = address.isNotBlank() && !running) {
+            Text(stringResource(R.string.connect))
         }
     }
 }

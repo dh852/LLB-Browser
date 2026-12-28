@@ -12,9 +12,10 @@ android {
     defaultConfig {
         applicationId = "app.learnbrowser"
         minSdk = 26
+        // 37 needs a separate permission for the local network, where the AI computer is.
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         // Real phones only; x86_64 is for the emulator.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
@@ -38,8 +39,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.1")
     implementation("com.google.mlkit:translate:17.0.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.11.0")
-    // The official Java SDK of the Claude API; Kotlin uses it as is.
-    implementation("com.anthropic:anthropic-java:3.27.0")
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.18.1")

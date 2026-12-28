@@ -1,0 +1,156 @@
+package app.learnbrowser
+
+import app.learnbrowser.ai.AiException
+import app.learnbrowser.ai.ChatMessage
+import app.learnbrowser.ai.Computer
+import app.learnbrowser.ai.ComputerAiService
+import app.learnbrowser.ai.ComputerFinder
+import app.learnbrowser.ai.LanguagePair
+import app.learnbrowser.ai.PageContext
+import app.learnbrowser.ai.WordMeaning
+import app.learnbrowser.data.Language
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.net.InetAddress
+
+/** Checks the exchange with Ollama against a local stand-in. */
+@RunWith(RobolectricTestRunner::class)
+class ComputerAiServiceTest {
+    private val server = MockWebServer()
+    private val pair = LanguagePair(target = Language("en"), native = Language("ru"))
+    private val page = PageContext("Story", "He opened the door.", truncated = false)
+    private var computer: Computer? = null
+    private val nobody = ComputerFinder({ emptyList() })
+
+    @Before fun start() {
+        server.start()
+        computer = Computer("127.0.0.1:${server.port}", "gemma")
+    }
+
+    @After fun stop() = server.close()
+
+    private fun service(finder: ComputerFinder = nobody) =
+        ComputerAiService({ computer }, onMoved = { computer = it }, finder)
+
+    private fun answer(vararg pieces: String, done: Boolean = true) {
+        val lines = pieces.map { JSONObject().put("message", JSONObject().put("content", it)).put("done", false) } +
+            if (done) listOf(JSONObject("""{"message":{"content":""},"done":true}""")) else emptyList()
+        server.enqueue(MockResponse(body = lines.joinToString("") { "$it\n" }))
+    }
+
+    private fun reasonOf(block: suspend () -> Unit): AiException.Reason? = try {
+        runBlocking { block() }
+        null
+    } catch (e: AiException) {
+        e.reason
+    }
+
+    @Test
+    fun `word comes back with dictionary form and translation`() = runBlocking {
+        answer("""{"dictionary_form": "stressed about sth", """, """"translation": "напряжённый"}""")
+        assertEquals(
+            WordMeaning("stressed about sth", "напряжённый"),
+            service().translateWord("stressed", "Do you feel stressed about work?", pair),
+        )
+        val request = server.takeRequest()
+        val body = JSONObject(request.body!!.utf8())
+        assertEquals("/api/chat", request.target)
+        assertEquals("gemma", body.getString("model"))
+        assertEquals(false, body.getBoolean("think"))
+        assertTrue(body.has("format"))
+        assertTrue(body.toString().contains("Do you feel stressed about work?"))
+    }
+
+    @Test
+    fun `chat streams pieces and sends history with the read text`() = runBlocking {
+        answer("Он ", "ушёл.")
+        val history = listOf(ChatMessage(true, "Кто это?"), ChatMessage(false, "Джон."), ChatMessage(true, "Где он?"))
+        assertEquals(listOf("Он ", "ушёл."), service().chat(history, page, pair).toList())
+        val body = JSONObject(server.takeRequest().body!!.utf8())
+        val messages = body.getJSONArray("messages")
+        assertEquals(listOf("system", "user", "assistant", "user"), List(4) { messages.getJSONObject(it).getString("role") })
+        assertTrue(messages.getJSONObject(0).getString("content").contains("He opened the door."))
+        assertFalse(body.has("format"))
+        assertEquals(ComputerAiService.CONTEXT_TOKENS, body.getJSONObject("options").getInt("num_ctx"))
+    }
+
+    @Test
+    fun `a stopped answer does not hang or fail`() = runBlocking {
+        answer("Он ", "ушёл.")
+        assertEquals("Он ", service().explain("a", "a", page, pair).first())
+    }
+
+    @Test
+    fun `problems get their own reasons`() {
+        suspend fun ask() { service().explain("a", "a", page, pair).toList() }
+        server.enqueue(MockResponse(code = 404, body = """{"error":"model 'gemma' not found"}"""))
+        assertEquals(AiException.Reason.NO_MODEL, reasonOf { ask() })
+        server.enqueue(MockResponse(code = 500, body = """{"error":"model requires more system memory (9 GiB) than is available"}"""))
+        assertEquals(AiException.Reason.NOT_ENOUGH_MEMORY, reasonOf { ask() })
+        server.enqueue(MockResponse(body = "{\"error\":\"something broke\"}\n"))
+        assertEquals(AiException.Reason.OTHER, reasonOf { ask() })
+        answer("Он ", done = false)
+        assertEquals(AiException.Reason.COMPUTER_OFF, reasonOf { ask() })
+        server.close()
+        assertEquals(AiException.Reason.COMPUTER_OFF, reasonOf { ask() })
+        computer = null
+        assertEquals(AiException.Reason.NOT_SET_UP, reasonOf { ask() })
+    }
+
+    @Test
+    fun `computer with a new address is found again`() = runBlocking {
+        // The computer used to be at .9; now only .1 of the same network answers.
+        computer = Computer("127.0.0.9:${server.port}", "gemma")
+        val finder = ComputerFinder({ listOf(InetAddress.getByName("127.0.0.200")) }, server.port)
+        server.close()
+        val moved = MockWebServer()
+        moved.start(InetAddress.getByName("127.0.0.1"), server.port)
+        try {
+            moved.enqueue(MockResponse(body = """{"models":[{"name":"gemma"}]}"""))
+            moved.enqueue(MockResponse(body = "{\"message\":{\"content\":\"Да\"},\"done\":true}\n"))
+            assertEquals(listOf("Да"), service(finder).explain("a", "a", page, pair).toList())
+            assertEquals("127.0.0.1:${moved.port}", computer?.address)
+        } finally {
+            moved.close()
+        }
+    }
+
+    @Test
+    fun `a stranger's computer without the chosen model is not used`() = runBlocking {
+        server.close()
+        val other = MockWebServer()
+        other.start(InetAddress.getByName("127.0.0.1"), 0)
+        other.enqueue(MockResponse(body = """{"models":[{"name":"another"}]}"""))
+        val finder = ComputerFinder({ listOf(InetAddress.getByName("127.0.0.200")) }, other.port)
+        assertNull(service(finder).find("gemma"))
+        other.close()
+    }
+
+    @Test
+    fun `typed addresses are understood`() {
+        assertEquals("192.168.0.5:11434", ComputerAiService.normalizeAddress(" 192.168.0.5 "))
+        assertEquals("192.168.0.5:8080", ComputerAiService.normalizeAddress("http://192.168.0.5:8080/"))
+        assertEquals("dima-pc:11434", ComputerAiService.normalizeAddress("dima-pc"))
+        assertNull(ComputerAiService.normalizeAddress("not an address"))
+        assertNull(ComputerAiService.normalizeAddress(""))
+    }
+
+    @Test
+    fun `answers in another shape are not shown as a translation`() {
+        assertNull(ComputerAiService.parseMeaning("I am not sure."))
+        assertNull(ComputerAiService.parseMeaning("""{"dictionary_form":"a","translation":""}"""))
+    }
+}

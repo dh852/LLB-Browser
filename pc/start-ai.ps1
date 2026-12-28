@@ -1,0 +1,29 @@
+﻿# Включает ИИ для телефона. Пока открыто это окно, телефон может обращаться к модели.
+. (Join-Path $PSScriptRoot 'common.ps1')
+Use-FoldersHere
+if (-not (Test-Path $Ollama)) { Stop-WithMessage 'Сначала запусти install.bat.' }
+if (Test-Server) { Stop-WithMessage 'Ollama уже запущена, возможно, в другом окне.' }
+
+$server = Start-Server
+$models = @((Invoke-RestMethod "$Local/api/tags").models | ForEach-Object { $_.name })
+if ($models.Count -eq 0) {
+    Stop-Process -Id $server.Id -Force
+    Stop-WithMessage 'Модель ещё не скачана. Запусти install.bat.'
+}
+$model = $models[0]
+if ($models -contains 'gemma4:12b') { $model = 'gemma4:12b' }
+
+Write-Host "Загружаю модель $model в память. С жёсткого диска это может занять пару минут..."
+$body = @{ model = $model; keep_alive = '2h'; options = @{ num_ctx = $ContextTokens } } | ConvertTo-Json
+try {
+    Invoke-RestMethod "$Local/api/generate" -Method Post -Body $body -ContentType 'application/json' -TimeoutSec 600 | Out-Null
+} catch {
+    Write-Host "Модель не загрузилась: $($_.Exception.Message)" -ForegroundColor Yellow
+}
+
+$address = Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway } |
+    ForEach-Object { $_.IPv4Address.IPAddress } | Select-Object -First 1
+Write-Host ''
+Write-Host 'ИИ работает. Не закрывай это окно, пока читаешь.' -ForegroundColor Green
+Write-Host "В приложении: Настройки, «Найти компьютер». Если не найдёт, введи адрес $address"
+Wait-Process -Id $server.Id

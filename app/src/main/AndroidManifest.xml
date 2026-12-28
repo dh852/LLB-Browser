@@ -10,7 +10,7 @@
         </intent>
     </queries>
 
-    <!-- A browser has to open plain http pages as well. The AI service always uses https. -->
+    <!-- A browser has to open plain http pages; the AI computer in the home network uses http too. -->
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"

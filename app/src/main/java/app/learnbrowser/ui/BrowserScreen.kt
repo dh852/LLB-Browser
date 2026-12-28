@@ -57,9 +57,18 @@ import app.learnbrowser.web.ReaderWebView
 import app.learnbrowser.web.addressToUrl
 import kotlinx.coroutines.launch
 
-/** How much read text goes to the AI. A chat gets more because its context is cached between questions. */
-private const val EXPLAIN_CONTEXT = 12_000
-private const val CHAT_CONTEXT = 60_000
+/**
+ * How many characters of read text go to the AI. Together with the answer they must fit into
+ * [app.learnbrowser.ai.ComputerAiService.CONTEXT_TOKENS].
+ */
+private const val EXPLAIN_CONTEXT = 8_000
+private const val CHAT_CONTEXT = 24_000
+
+/** In these languages one character takes about as much of the model's memory as three Latin ones. */
+private val DENSE_SCRIPTS = setOf("ja", "zh", "ko", "th")
+
+private fun BrowserViewModel.contextLimit(chars: Int) =
+    if (languages?.target?.code in DENSE_SCRIPTS) chars / 3 else chars
 
 @Composable
 fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: () -> Unit) {
@@ -92,7 +101,7 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                 override fun onExplainSelection() {
                     scope.launch {
                         val selected = view.selectedText() ?: return@launch
-                        model.explain(selected.text, selected.sentence, view.seenAround(EXPLAIN_CONTEXT))
+                        model.explain(selected.text, selected.sentence, view.seenAround(model.contextLimit(EXPLAIN_CONTEXT)))
                     }
                 }
 
@@ -147,7 +156,7 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                 if (url.isEmpty()) EmptyPage()
                 model.popup?.let { popup ->
                     WordPopupCard(popup, model::mark) {
-                        scope.launch { model.explain(popup.word, popup.sentence, web.seenAround(EXPLAIN_CONTEXT)) }
+                        scope.launch { model.explain(popup.word, popup.sentence, web.seenAround(model.contextLimit(EXPLAIN_CONTEXT))) }
                     }
                 }
             }
@@ -161,17 +170,20 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
     }
 
     model.explanation?.let {
-        ExplanationSheet(it, model::closeExplanation, onOpenSettings = { model.closeExplanation(); model.screen = Screen.SETTINGS })
+        ExplanationSheet(
+            it, model::closeExplanation, onRetry = model::explainAgain,
+            onOpenSettings = { model.closeExplanation(); model.openSettings() },
+        )
     }
     if (model.chatOpen) {
         ChatSheet(
             messages = model.chat,
             answer = model.chatAnswer,
-            onSend = { scope.launch { model.send(it, web.seenText(CHAT_CONTEXT)) } },
-            onRetry = { scope.launch { model.answerChat(web.seenText(CHAT_CONTEXT)) } },
+            onSend = { scope.launch { model.send(it, web.seenText(model.contextLimit(CHAT_CONTEXT))) } },
+            onRetry = { scope.launch { model.answerChat(web.seenText(model.contextLimit(CHAT_CONTEXT))) } },
             onClear = model::clearChat,
             onClose = { model.chatOpen = false },
-            onOpenSettings = { model.chatOpen = false; model.screen = Screen.SETTINGS },
+            onOpenSettings = { model.chatOpen = false; model.openSettings() },
         )
     }
 }
@@ -214,7 +226,7 @@ private fun BrowserMenu(model: BrowserViewModel, onReload: () -> Unit) {
                 { open = false; model.toggleTranslateOnTap() },
                 trailingIcon = { Checkbox(model.translateOnTap, onCheckedChange = null) },
             )
-            DropdownMenuItem({ Text(stringResource(R.string.settings)) }, { open = false; model.screen = Screen.SETTINGS })
+            DropdownMenuItem({ Text(stringResource(R.string.settings)) }, { open = false; model.openSettings() })
         }
     }
 }

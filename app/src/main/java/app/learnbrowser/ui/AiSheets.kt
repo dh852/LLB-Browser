@@ -47,37 +47,41 @@ import app.learnbrowser.ai.ChatMessage
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ExplanationSheet(explanation: Explanation, onClose: () -> Unit, onOpenSettings: () -> Unit) =
-    ModalBottomSheet(onDismissRequest = onClose) { ExplanationContent(explanation, onOpenSettings) }
+fun ExplanationSheet(explanation: Explanation, onClose: () -> Unit, onRetry: () -> Unit, onOpenSettings: () -> Unit) =
+    ModalBottomSheet(onDismissRequest = onClose) { ExplanationContent(explanation, onRetry, onOpenSettings) }
 
 @Composable
-fun ExplanationContent(explanation: Explanation, onOpenSettings: () -> Unit) = Column(
+fun ExplanationContent(explanation: Explanation, onRetry: () -> Unit, onOpenSettings: () -> Unit) = Column(
     Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
 ) {
     Text(explanation.phrase, style = MaterialTheme.typography.titleLarge)
-    AnswerText(explanation.answer, onOpenSettings)
+    AnswerText(explanation.answer, onOpenSettings, onRetry)
 }
 
 @Composable
-private fun AnswerText(answer: Answer, onOpenSettings: () -> Unit, onRetry: (() -> Unit)? = null) {
+private fun AnswerText(answer: Answer, onOpenSettings: () -> Unit, onRetry: () -> Unit) {
     if (answer.text.isNotEmpty()) SelectionContainer { Text(answer.text, style = MaterialTheme.typography.bodyLarge) }
-    if (answer.running && answer.text.isEmpty()) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+    if (answer.running && answer.text.isEmpty()) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+            Text(stringResource(R.string.waiting), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
     val error = answer.error ?: return
     Text(stringResource(errorText(error)), color = MaterialTheme.colorScheme.error)
-    if (error == AiException.Reason.NO_KEY || error == AiException.Reason.BAD_KEY) {
+    if (error == AiException.Reason.NOT_SET_UP || error == AiException.Reason.NO_MODEL) {
         TextButton(onOpenSettings) { Text(stringResource(R.string.open_settings)) }
-    } else if (onRetry != null) {
+    } else {
         TextButton(onRetry) { Text(stringResource(R.string.retry)) }
     }
 }
 
 private fun errorText(reason: AiException.Reason) = when (reason) {
-    AiException.Reason.NO_KEY -> R.string.error_no_key
-    AiException.Reason.BAD_KEY -> R.string.error_bad_key
-    AiException.Reason.NO_CREDIT_OR_LIMIT -> R.string.error_limit
-    AiException.Reason.OFFLINE -> R.string.error_offline
-    AiException.Reason.REFUSED -> R.string.error_refused
+    AiException.Reason.NOT_SET_UP -> R.string.error_not_set_up
+    AiException.Reason.COMPUTER_OFF -> R.string.error_computer_off
+    AiException.Reason.NO_MODEL -> R.string.error_no_model
+    AiException.Reason.NOT_ENOUGH_MEMORY -> R.string.error_memory
     AiException.Reason.OTHER -> R.string.error_other
 }
 

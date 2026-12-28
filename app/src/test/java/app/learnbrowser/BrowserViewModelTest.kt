@@ -54,10 +54,10 @@ class BrowserViewModelTest {
             flowOf("Это ", "значит")
 
         override fun chat(history: List<ChatMessage>, page: PageContext, languages: LanguagePair): Flow<String> =
-            if (chatFails) flow { throw AiException(AiException.Reason.OFFLINE) } else flowOf("Ответ ${history.size}")
+            if (chatFails) flow { throw AiException(AiException.Reason.COMPUTER_OFF) } else flowOf("Ответ ${history.size}")
     }
 
-    private fun model() = BrowserViewModel(app, Settings(app), WordStore(app), translator, ai)
+    private fun model() = BrowserViewModel(app, Settings(app), WordStore(app), translator, ai, computers = null)
     private fun ready() = model().apply { chooseLanguages(Language("en"), Language("ru")) }
 
     @Before fun before() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -109,7 +109,7 @@ class BrowserViewModelTest {
         val model = ready()
         chatFails = true
         model.send("Кто это?", page)
-        assertEquals(AiException.Reason.OFFLINE, model.chatAnswer?.error)
+        assertEquals(AiException.Reason.COMPUTER_OFF, model.chatAnswer?.error)
         chatFails = false
         model.answerChat(page)
         assertNull(model.chatAnswer)

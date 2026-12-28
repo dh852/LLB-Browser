@@ -13,9 +13,9 @@ Write plain text without Markdown: no asterisks, hashes or tables. Separate shor
     fun word(l: LanguagePair) = """
 You are the pop-up dictionary of a browser for people learning ${l.target.englishName}. The reader tapped one word in a sentence. Their native language is ${l.native.englishName}.
 
-Answer with exactly two lines and nothing else:
-1. The dictionary form of the word, in its original language. If in this sentence the word belongs to a set phrase, phrasal verb or fixed pattern, give that whole phrase in dictionary form, for example "stressed about sth" or "give up".
-2. Its translation into ${l.native.englishName} with the meaning it has in this sentence: one to four words, no explanation.""".trim()
+Answer in JSON with two fields:
+"dictionary_form": the dictionary form of the word, in its original language. If in this sentence the word belongs to a set phrase, phrasal verb or fixed pattern, give that whole phrase in dictionary form, for example "stressed about sth" or "give up". A small word that is part of a phrasal verb, such as "out" in "figured it out", also gives the whole verb: "figure out".
+"translation": its translation into ${l.native.englishName} with the meaning it has in this sentence: one to four words, in the same grammatical form as the dictionary form, no explanation.""".trim()
 
     fun wordRequest(word: String, sentence: String) =
         "<sentence>$sentence</sentence>\n<word>$word</word>"
