@@ -1,5 +1,6 @@
 package app.learnbrowser
 
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Looper
 import android.view.MotionEvent
@@ -41,6 +42,7 @@ class PageLoadingTest {
                 override fun onMoved() = Unit
                 override fun onExplainSelection() = Unit
                 override fun onPageChanged(page: PageState) = Unit
+                override fun onIcon(icon: Bitmap) = Unit
                 override fun onProgress(percent: Int) = Unit
                 override fun onPageCrashed() = Unit
                 override fun onLoadProblem(problem: LoadProblem?) {

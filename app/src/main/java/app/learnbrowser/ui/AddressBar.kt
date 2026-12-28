@@ -8,7 +8,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
 import android.widget.Toast
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -25,7 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -35,13 +33,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
@@ -151,16 +146,10 @@ fun AddressPanel(
     Box(Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
         Surface(shape = BarShape, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                val iconSize = Modifier.size(28.dp).clip(RoundedCornerShape(6.dp))
-                if (icon != null) {
-                    Image(icon.asImageBitmap(), null, iconSize)
-                } else {
-                    Icon(painterResource(R.drawable.ic_globe), null, iconSize, MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                PageIcon(icon, isHome = false, Modifier.size(28.dp))
                 Column(Modifier.weight(1f).clickable(role = Role.Button, onClick = onClose).padding(horizontal = 14.dp, vertical = 12.dp)) {
                     val (host, rest) = displayAddress(url)
-                    // A page without a title is called by its address.
-                    Text(title.takeUnless { it.isBlank() || it.startsWith("http") } ?: host, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(pageTitle(title, url), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         host + rest, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,

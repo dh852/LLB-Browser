@@ -68,4 +68,8 @@
     <string name="copy_link">Copy link</string>
     <string name="edit_address">Edit address</string>
     <string name="link_copied">Link copied</string>
+    <string name="home">Start screen</string>
+    <string name="new_tab">New tab</string>
+    <string name="close_tab">Close tab</string>
+    <string name="tabs_count">Tabs: %1$d</string>
 </resources>

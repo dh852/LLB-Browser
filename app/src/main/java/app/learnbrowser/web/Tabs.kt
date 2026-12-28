@@ -1,0 +1,144 @@
+package app.learnbrowser.web
+
+import android.graphics.Bitmap
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.ViewGroup
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+/** What is kept of a tab after the app is closed. An empty [url] is the start screen. */
+data class SavedTab(val url: String, val title: String)
+
+class BrowserTab(url: String = "", title: String = "") {
+    var url by mutableStateOf(url)
+    var title by mutableStateOf(title)
+    var icon by mutableStateOf<Bitmap?>(null)
+
+    /** How the page looked when it was last on the screen. */
+    var picture by mutableStateOf<Bitmap?>(null)
+    var canGoBack by mutableStateOf(false)
+    var canGoForward by mutableStateOf(false)
+    var progress by mutableIntStateOf(100)
+    var loadProblem by mutableStateOf<LoadProblem?>(null)
+
+    /** Null while the tab sleeps: it was not opened since the start, or gave its memory to others. */
+    var web by mutableStateOf<ReaderWebView?>(null)
+        internal set
+    internal var history: Bundle? = null
+    internal var crashes = 0
+    internal var lastUsed = 0L
+}
+
+/** All open tabs. There is always at least one, and exactly one is on the screen. */
+class Tabs(
+    saved: List<SavedTab>,
+    currentIndex: Int,
+    private val createWeb: (BrowserTab) -> ReaderWebView,
+    private val save: (List<SavedTab>, Int) -> Unit,
+) {
+    val all = mutableStateListOf<BrowserTab>()
+    var current: BrowserTab by mutableStateOf(BrowserTab())
+        private set
+    private var clock = 0L
+
+    init {
+        all += saved.map { BrowserTab(it.url, it.title) }.ifEmpty { listOf(current) }
+        show(all[currentIndex.coerceIn(all.indices)])
+    }
+
+    /** Opens a tab with this page, or with the start screen. */
+    fun add(url: String = "") {
+        val tab = BrowserTab()
+        all.add(all.indexOf(current) + 1, tab)
+        show(tab)
+        if (url.isNotEmpty()) tab.web?.open(url)
+    }
+
+    fun show(tab: BrowserTab) {
+        if (tab !== current) {
+            takePicture()
+            current.web?.onPause()
+        }
+        current = tab
+        tab.lastUsed = ++clock
+        wake(tab)
+        tab.web?.onResume()
+        // Every live page takes memory, so the ones not visited for long are put to sleep.
+        all.filter { it.web != null }.sortedByDescending { it.lastUsed }.drop(MAX_LIVE).forEach(::sleep)
+        changed()
+    }
+
+    fun close(tab: BrowserTab) {
+        val index = all.indexOf(tab)
+        if (index < 0) return
+        all.removeAt(index)
+        tab.web?.let(::retire)
+        tab.web = null
+        if (all.isEmpty()) all += BrowserTab()
+        if (tab === current) show(all[index.coerceAtMost(all.lastIndex)]) else changed()
+    }
+
+    /** The page's process died. After a second crash the page is not opened again by itself. */
+    fun crashed(tab: BrowserTab) {
+        tab.web?.let(::retire)
+        tab.web = null
+        tab.history = null
+        tab.loadProblem = null
+        tab.progress = 100
+        tab.canGoBack = false
+        tab.canGoForward = false
+        // All pages share the process, but only the one on the screen can be blamed.
+        if (tab !== current) return
+        if (++tab.crashes >= 2) tab.url = ""
+        wake(tab)
+    }
+
+    fun changed() = save(all.map { SavedTab(it.url, it.title) }, all.indexOf(current))
+
+    fun takePicture() {
+        val web = current.web ?: return
+        // The start screen has no picture.
+        current.picture = if (current.url.isEmpty()) null else web.picture() ?: current.picture
+    }
+
+    fun destroy() = all.forEach { tab ->
+        tab.web?.let(::retire)
+        tab.web = null
+    }
+
+    private fun wake(tab: BrowserTab) {
+        if (tab.web != null) return
+        val web = createWeb(tab)
+        tab.web = web
+        val history = tab.history
+        tab.history = null
+        val restored = history != null && web.restoreState(history) != null
+        if (!restored && tab.url.isNotEmpty()) web.loadUrl(tab.url)
+    }
+
+    private fun sleep(tab: BrowserTab) {
+        val web = tab.web ?: return
+        tab.history = Bundle().also(web::saveState)
+        tab.web = null
+        tab.progress = 100
+        tab.loadProblem = null
+        retire(web)
+    }
+
+    /** Later, because the page may still be on the screen or in the middle of a call to the app. */
+    private fun retire(web: ReaderWebView) {
+        Handler(Looper.getMainLooper()).post {
+            (web.parent as? ViewGroup)?.removeView(web)
+            web.destroy()
+        }
+    }
+
+    companion object {
+        const val MAX_LIVE = 5
+    }
+}

@@ -23,6 +23,7 @@ import app.learnbrowser.data.Settings
 import app.learnbrowser.data.WordStatus
 import app.learnbrowser.data.WordStore
 import app.learnbrowser.web.PageText
+import app.learnbrowser.web.SavedTab
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -113,7 +114,8 @@ class BrowserViewModel(
     /** Models on the computer, for the choice in the settings. */
     var models by mutableStateOf(emptyList<String>())
         private set
-    val lastUrl: String? get() = settings.lastUrl
+    val savedTabs: List<SavedTab> get() = settings.tabs
+    val savedCurrentTab: Int get() = settings.currentTab
 
     fun chooseLanguages(target: Language, native: Language) {
         settings.target = target
@@ -174,9 +176,7 @@ class BrowserViewModel(
         closePopup()
     }
 
-    fun onPageChanged(url: String) {
-        if (url.startsWith("http")) settings.lastUrl = url
-    }
+    fun saveTabs(tabs: List<SavedTab>, current: Int) = settings.saveTabs(tabs, current)
 
     fun openPopup(found: PageText) {
         val pair = languages ?: return

@@ -5,6 +5,8 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.RectF
 import android.net.Uri
@@ -38,7 +40,8 @@ import kotlin.coroutines.resume
  */
 data class PageText(val text: String, val sentence: String, val rect: RectF, val at: Int = 0)
 
-data class PageState(val url: String, val canGoBack: Boolean, val canGoForward: Boolean)
+/** An empty [url] is the start screen. */
+data class PageState(val url: String, val title: String, val canGoBack: Boolean, val canGoForward: Boolean)
 
 /**
  * The page. The app asks it questions through reader.js; the page itself gets no way
@@ -53,6 +56,7 @@ class ReaderWebView(context: Context, private val listener: Listener) : WebView(
         fun onMoved()
         fun onExplainSelection()
         fun onPageChanged(page: PageState)
+        fun onIcon(icon: Bitmap)
         fun onProgress(percent: Int)
 
         /** The page does not open, or with null: it does now, or another one is being opened. */
@@ -158,11 +162,18 @@ class ReaderWebView(context: Context, private val listener: Listener) : WebView(
                 listener.onProgress(newProgress)
                 if (newProgress == 100) clearSlow()
             }
+
+            override fun onReceivedTitle(view: WebView, title: String?) = notifyChanged()
+
+            override fun onReceivedIcon(view: WebView, icon: Bitmap) = listener.onIcon(icon)
         }
     }
 
     /** Opens an address that comes from outside the current page, in its mobile version if it has one. */
     fun open(url: String) = loadUrl(mobileVersion(url))
+
+    /** The start screen is an empty page, so that it has its place in the history. */
+    fun openStart() = loadUrl(START)
 
     override fun loadUrl(url: String) {
         await(url)
@@ -270,7 +281,24 @@ class ReaderWebView(context: Context, private val listener: Listener) : WebView(
     }
 
     private fun notifyChanged() =
-        listener.onPageChanged(PageState(url.orEmpty(), canGoBack(), canGoForward()))
+        listener.onPageChanged(
+            PageState(url.orEmpty().takeUnless { it == START }.orEmpty(), title.orEmpty(), canGoBack(), canGoForward()),
+        )
+
+    /** A small picture of the upper part of what is on the screen, or null before the page is shown. */
+    fun picture(): Bitmap? {
+        if (width <= 0 || height <= 0) return null
+        val scale = PICTURE_WIDTH / width.toFloat()
+        val picture = Bitmap.createBitmap(PICTURE_WIDTH, (minOf(height, width * 5 / 4) * scale).toInt().coerceAtLeast(1), Bitmap.Config.RGB_565)
+        draw(
+            Canvas(picture).apply {
+                drawColor(Color.WHITE)
+                scale(scale, scale)
+                translate(-scrollX.toFloat(), -scrollY.toFloat())
+            },
+        )
+        return picture
+    }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -424,6 +452,8 @@ class ReaderWebView(context: Context, private val listener: Listener) : WebView(
     }
 
     private companion object {
+        const val START = "about:blank"
+        const val PICTURE_WIDTH = 400
         const val SLOW_MS = 20_000L
 
         /** How long an address without "www." may stay silent before the one with it is tried. */
