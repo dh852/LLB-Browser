@@ -24,7 +24,7 @@ const (
 )
 
 func main() {
-	log.SetOutput(quiet{}) // Подробности работы Tailscale: они есть в его журнале в папке tailscale.
+	log.SetOutput(quiet{}) // Подробности работы Tailscale: они есть в его журнале в папке tunnel.
 	if len(os.Args) != 3 || (os.Args[1] != "setup" && os.Args[1] != "run") {
 		fmt.Fprintln(os.Stderr, "llb-gate setup|run <папка для данных>")
 		os.Exit(2)

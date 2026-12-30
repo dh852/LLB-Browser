@@ -18,9 +18,13 @@ import (
 // Постоянный адрес этого компьютера в интернете.
 type tunnel struct{ server *tsnet.Server }
 
+// Папка с входом в Tailscale. Её нельзя называть просто tailscale: в Windows библиотека меняет владельца папки
+// с таким именем, а на диске D у обычного пользователя нет на это прав («Access is denied»).
+const stateFolder = "tunnel"
+
 func newTunnel(dir string) *tunnel {
 	return &tunnel{&tsnet.Server{
-		Dir:      filepath.Join(dir, "tailscale"),
+		Dir:      filepath.Join(dir, stateFolder),
 		Hostname: "reader",
 		UserLogf: func(string, ...any) {},
 	}}
