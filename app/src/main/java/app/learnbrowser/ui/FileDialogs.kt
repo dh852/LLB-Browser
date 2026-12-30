@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -122,7 +123,16 @@ internal fun FolderTree(files: FilesModel, chosen: Folder, moved: List<Entry> = 
         for ((folder, _) in rows) if (isOpen(folder)) inside[folder] = files.foldersIn(folder).filter { it !in moved }.map { it.place }
     }
     LaunchedEffect(chosen) { expanded = expanded + generateSequence(chosen.parent) { it.parent } + Folder.MAIN }
-    LazyColumn(modifier.fillMaxWidth()) {
+    // With many folders the remembered one may lie far below.
+    val list = rememberLazyListState()
+    var isFound by remember { mutableStateOf(false) }
+    val place = rows.indexOfFirst { it.first == chosen }
+    LaunchedEffect(place) {
+        if (isFound || place < 0) return@LaunchedEffect
+        isFound = true
+        list.scrollToItem((place - 2).coerceAtLeast(0))
+    }
+    LazyColumn(modifier.fillMaxWidth(), list) {
         items(rows, key = { it.first.toString() }) { (folder, depth) ->
             val isChosen = folder == chosen
             val isExpanded = folder in expanded
