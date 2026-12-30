@@ -52,6 +52,7 @@ class ReadAloud(
     /** Seconds from the start of the piece, at normal speed. */
     private var inside = 0f
     private var reading: Job? = null
+    private var cut: Cut? = null
     private val sounds = HashMap<Int, Deferred<Sound?>>()
     /** The real length of the pieces that were made. */
     private val lengths = HashMap<Int, Float>()
@@ -71,6 +72,17 @@ class ReadAloud(
         this.text = text
         piece = text.first
         inside = 0f
+    }
+
+    /**
+     * The piece is read from the middle. Where a word is in a made sound is only a guess, so the rest
+     * of the piece gets its own sound: that starts exactly with the word.
+     */
+    private class Cut(val letter: Int, val seconds: Float, val sound: Deferred<Sound?>)
+
+    private fun dropCut() {
+        cut?.sound?.cancel()
+        cut = null
     }
 
     fun play() {
@@ -117,12 +129,31 @@ class ReadAloud(
         var left = (seconds * speed).coerceAtLeast(0f)
         var index = 0
         while (index < pieces.lastIndex && left >= length(index)) left -= length(index++)
+        dropCut()
         piece = index
         inside = left.coerceIn(0f, (length(index) - 0.2f).coerceAtLeast(0f))
         dropFarSounds()
         showTime()
         tell(piece, null)
         continueFromHere()
+    }
+
+    /** Reads from this word on, also when the reading was paused. */
+    fun goToWord(index: Int, letter: Int) {
+        val now = text ?: return
+        val whole = now.pieces.getOrNull(index) ?: return
+        reading?.cancel()
+        dropCut()
+        piece = index
+        inside = 0f
+        if (whole.take(letter).any(Char::isLetterOrDigit)) {
+            inside = length(index) * letter / whole.length
+            val rest = scope.async { withContext(maker) { make(whole.substring(letter), now.language) } }
+            cut = Cut(letter, inside, rest)
+        }
+        dropFarSounds()
+        showTime()
+        play()
     }
 
     private fun continueFromHere() {
@@ -141,7 +172,8 @@ class ReadAloud(
             }
             val index = piece
             tell(index, null)
-            val task = soundOf(index)
+            val part = cut
+            val task = part?.sound ?: soundOf(index)
             if (!task.isCompleted) shown.update { it?.copy(isWaiting = true) }
             val sound = task.await()
             shown.update { it?.copy(isWaiting = false) }
@@ -154,13 +186,14 @@ class ReadAloud(
                 }
             } else {
                 silentPieces = 0
-                learn(index, sound)
+                if (part == null) learn(index, sound)
+                val skipped = part?.seconds ?: 0f
                 val ahead = scope.launch { makeAhead(index) }
                 try {
                     var word: WordMark? = null
                     var told = -1f
-                    output.play(sound, (inside * sound.rate).toInt().coerceIn(0, sound.samples.size - 1), speed) { at ->
-                        inside = at.toFloat() / sound.rate
+                    output.play(sound, ((inside - skipped) * sound.rate).toInt().coerceIn(0, sound.samples.size - 1), speed) { at ->
+                        inside = skipped + at.toFloat() / sound.rate
                         // Often enough for the clock, but not for every word of a whole novel.
                         if (inside - told > 0.4f || inside < told) {
                             told = inside
@@ -169,7 +202,7 @@ class ReadAloud(
                         val current = sound.marks.lastOrNull { it.at <= at }
                         if (current != word) {
                             word = current
-                            tell(index, current)
+                            tell(index, current, part?.letter ?: 0)
                         }
                     }
                     delay(((if (index in now.ends) PARAGRAPH_MS else SENTENCE_MS) / speed).toLong())
@@ -177,6 +210,7 @@ class ReadAloud(
                     ahead.cancel()
                 }
             }
+            dropCut()
             piece = index + 1
             inside = 0f
         }
@@ -227,7 +261,9 @@ class ReadAloud(
         shown.update { it?.copy(position = (before + inside) / speed, length = all / speed, speed = speed) }
     }
 
-    private fun tell(index: Int, word: WordMark?) = onPlace(AloudPlace(index, word?.start ?: 0, word?.end ?: 0))
+    /** [from] is the letter of the piece where its sound starts. */
+    private fun tell(index: Int, word: WordMark?, from: Int = 0) =
+        onPlace(if (word == null) AloudPlace(index, 0, 0) else AloudPlace(index, from + word.start, from + word.end))
 
     /** Sound takes about 5 MB a minute. */
     private fun dropFarSounds() {
@@ -236,6 +272,7 @@ class ReadAloud(
     }
 
     private fun forgetSounds() {
+        dropCut()
         sounds.values.forEach { it.cancel() }
         sounds.clear()
     }

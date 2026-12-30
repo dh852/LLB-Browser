@@ -36,7 +36,7 @@ class PageLoadingTest {
         web = ReaderWebView(
             ApplicationProvider.getApplicationContext(),
             object : ReaderWebView.Listener {
-                override fun onTap(x: Float, y: Float) {
+                override fun onTap(x: Float, y: Float, isSecond: Boolean) {
                     taps++
                 }
                 override fun onMoved() = Unit

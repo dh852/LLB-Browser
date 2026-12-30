@@ -157,7 +157,10 @@ fun AloudVoiceContent(
         return@Column
     }
     if (onComputer) Text(stringResource(R.string.aloud_computer_note), style = MaterialTheme.typography.bodyMedium)
-    if (!isReady && hasNatural) Text(stringResource(R.string.aloud_offer), style = MaterialTheme.typography.bodyMedium)
+    if (!isReady && hasNatural) {
+        val isReserve = onComputer && voice >= Settings.ON_COMPUTER
+        Text(stringResource(if (isReserve) R.string.aloud_offer_reserve else R.string.aloud_offer), style = MaterialTheme.typography.bodyMedium)
+    }
     Column {
         if (onComputer) Speaker.entries.forEachIndexed { i, speaker ->
             val kind = stringResource(if (speaker.isWoman) R.string.voice_woman else R.string.voice_man)

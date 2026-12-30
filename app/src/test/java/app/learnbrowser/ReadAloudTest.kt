@@ -68,6 +68,37 @@ class ReadAloudTest {
     }
 
     @Test
+    fun aWordInTheMiddleOfAPieceIsReadFromItsVeryStart() = runTest {
+        val reader = reader()
+        reader.start(text(4), 1f)
+        advanceTimeBy(5_000)
+        reader.pause()
+        played.clear()
+        places.clear()
+        reader.goToWord(2, 6)
+        advanceTimeBy(1_000)
+        assertEquals("number 2", made.last { it.endsWith("2") })
+        assertEquals(2 to 0f, played.single().let { it.first to it.second })
+        // The mark of the first word of the rest, counted in the whole piece.
+        assertEquals(AloudPlace(2, 6, 10), places.last())
+        val at = reader.state.value!!.position
+        assertTrue("at $at", at > 20f)
+        // A pause goes on inside the same sound, and the next piece is whole again.
+        reader.pause()
+        reader.play()
+        advanceTimeBy(500)
+        assertTrue(played.last().second > 0.5f)
+        advanceTimeBy(11_000)
+        assertEquals(3, played.last().first)
+        // The start of a piece needs no other sound.
+        made.clear()
+        reader.goToWord(3, 0)
+        advanceTimeBy(500)
+        assertEquals(emptyList<String>(), made)
+        assertEquals(3 to 0f, played.last().let { it.first to it.second })
+    }
+
+    @Test
     fun pauseKeepsThePlaceAndSkippingGoesByListeningTime() = runTest {
         val reader = reader()
         reader.start(text(6), 1f)

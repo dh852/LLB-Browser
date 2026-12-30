@@ -3,7 +3,8 @@
  *   - which word is under this point (tap on Android, hover on desktop)
  *   - what is selected
  *   - which text of the page the user has already seen
- * It also marks the words the user is learning, and shows the place in the text that is being read aloud.
+ * It also marks the words the user is learning, shows the place in the text that is being read aloud,
+ * and puts the translation of the whole page in the place of its text and back.
  *
  * The core has no Android dependency, so the desktop version can reuse it as is.
  * The app only ever calls in; the page has no way to call the app.
@@ -106,7 +107,7 @@
     return Math.max(before, hi);
   }
 
-  function eachTextNode(root, visit, visitBreak, pass) {
+  function eachTextNode(root, visit, visitBreak, pass, skip = SKIP) {
     (function walk(el) {
       for (let n = el.firstChild; n; n = n.nextSibling) {
         if (n.nodeType === Node.TEXT_NODE) {
@@ -114,7 +115,7 @@
         } else if (n.nodeType === Node.ELEMENT_NODE) {
           const tag = n.tagName.toUpperCase();
           if (tag === 'BR') { visitBreak(); continue; }
-          if (SKIP.has(tag)) continue;
+          if (skip.has(tag)) continue;
           const block = !pass.styleOf(n).inline;
           if (block) visitBreak();
           walk(n);
@@ -460,26 +461,34 @@
     if (!caret || caret.node.nodeType !== Node.TEXT_NODE) return null;
     const pass = newPass();
     const flat = flatten(blockOf(caret.node, pass), pass);
+    const found = wordHit(flat, caret, x, y, lang);
+    if (!found) return null;
+    const { bounds, range, hit } = found;
+    highlight(range);
+    anchor = { node: range.startContainer, offset: range.startOffset };
+    const text = flat.text.slice(bounds[0], bounds[1]);
+    return {
+      text,
+      saved: learning && learning.find(text),
+      ...sentenceAround(flat.text, bounds[0], bounds[1]),
+      rect: fractions(hit),
+    };
+  }
+
+  /** The word of `flat` next to the caret, if the point is really on it or at least within `slop` pixels. */
+  function wordHit(flat, caret, x, y, lang, slop = 3) {
     const index = indexOf(flat, caret.node, caret.offset);
     if (index < 0) return null;
     // The caret sits between two characters, so the word can be on either side of it.
-    for (const i of [index, index - 1]) {
+    // From further away there can also be punctuation between them.
+    for (const i of slop > 3 ? [index, index - 1, index - 2, index - 3, index + 1] : [index, index - 1]) {
       if (i < 0 || i >= flat.text.length) continue;
       const bounds = wordBounds(flat.text, i, lang);
       const range = bounds && toRange(flat, bounds[0], bounds[1]);
       if (!range) continue;
       const hit = [...range.getClientRects()].find((r) =>
-        x >= r.left - 3 && x <= r.right + 3 && y >= r.top - 3 && y <= r.bottom + 3);
-      if (!hit) continue;
-      highlight(range);
-      anchor = { node: range.startContainer, offset: range.startOffset };
-      const text = flat.text.slice(bounds[0], bounds[1]);
-      return {
-        text,
-        saved: learning && learning.find(text),
-        ...sentenceAround(flat.text, bounds[0], bounds[1]),
-        rect: fractions(hit),
-      };
+        x >= r.left - slop && x <= r.right + slop && y >= r.top - slop && y <= r.bottom + slop);
+      if (hit) return { bounds, range, hit };
     }
     return null;
   }
@@ -559,7 +568,7 @@
 
   const MAX_PIECE = 280;
   /** Cuts one paragraph into pieces that are short enough to be made into sound quickly. */
-  function cut(text, from, to, lang, add) {
+  function cut(text, from, to, lang, add, longest = MAX_PIECE) {
     const sentences = [];
     if (window.Intl && Intl.Segmenter) {
       let segmenter;
@@ -576,10 +585,10 @@
       if (start < to) sentences.push([start, to]);
     }
     for (let [a, b] of sentences) {
-      while (b - a > MAX_PIECE) {
-        const part = text.slice(a, a + MAX_PIECE);
-        const at = Math.max(...[...part.matchAll(/[,;:—–]\s/g)].map((m) => m.index + 1).filter((i) => i > MAX_PIECE / 3), -1);
-        const end = at > 0 ? at : part.lastIndexOf(' ') > 0 ? part.lastIndexOf(' ') : MAX_PIECE;
+      while (b - a > longest) {
+        const part = text.slice(a, a + longest);
+        const at = Math.max(...[...part.matchAll(/[,;:—–]\s/g)].map((m) => m.index + 1).filter((i) => i > longest / 3), -1);
+        const end = at > 0 ? at : part.lastIndexOf(' ') > 0 ? part.lastIndexOf(' ') : longest;
         add(a, a + end);
         a += end;
       }
@@ -647,6 +656,22 @@
     (inPage ? window : box).scrollBy({ top: r.top - v.top - v.height * 0.25, behavior: document.hidden ? 'auto' : 'smooth' });
   }
 
+  /** Where the word at this point is in the text that is read aloud: its piece and the letter in it, or null. */
+  function aloudAt(fx, fy, lang) {
+    if (!aloud) return null;
+    const [x, y] = toPage(fx, fy);
+    const near = caretAt(x, y);
+    // A quick double tap is not exact: between the lines and after their ends the nearest word counts.
+    for (const [caret, slop] of [[near, 3], [hiddenLetterAt(x, y), 3], [near, 30], [caretAt(x, y - 14), 30], [caretAt(x, y + 14), 30]]) {
+      const word = caret && wordHit(aloud.flat, caret, x, y, lang, slop);
+      if (!word) continue;
+      const start = word.bounds[0];
+      const piece = aloud.pieces.findIndex((p) => start >= p.start && start < p.end);
+      if (piece >= 0) return { piece, letter: start - aloud.pieces[piece].start };
+    }
+    return null;
+  }
+
   function stopAloud() {
     aloud = null;
     setHighlight('reader-aloud', []);
@@ -657,6 +682,205 @@
   function nextChapter() {
     const link = document.querySelector('a[data-reader-link][rel=next]');
     return link ? { href: link.href } : null;
+  }
+
+  /** Menus and buttons are translated too, code is not. */
+  const KEEP = new Set([...SKIP, 'CODE', 'MATH']);
+  for (const tag of ['NAV', 'BUTTON', 'RT', 'RP']) KEEP.delete(tag);
+  const NOT_TRANSLATED = `${NOT_TEXT},[translate=no],.notranslate`;
+  const LONGEST_SENTENCE = 700;
+  const BATCH = 500;
+
+  /**
+   * The page is shown in translation, or null.
+   * `done`: text node -> { original, shown, holder }, where `holder` is the node that shows its sentence.
+   * `waiting`: runs, the lines of text without a break inside, that still have to be translated.
+   */
+  let translation = null;
+  let collectTimer = 0;
+  const pageObserver = new MutationObserver(() => {
+    if (!collectTimer) collectTimer = setTimeout(collectRuns, 300);
+  });
+
+  /** Starts to translate the page. The app then takes texts with nextTexts and gives them back with putTexts. */
+  function translatePage(lang) {
+    if (!document.body) return null;
+    if (!translation) {
+      translation = { lang, pageLang: document.documentElement.lang, done: new Map(), waiting: [], given: new Map(), last: 0 };
+      collectRuns();
+      document.documentElement.lang = lang;
+    }
+    const sample = translation.waiting.slice(0, 60).map((run) => run.map((n) => n.data).join('')).join(' ');
+    return { sample: sample.replace(/\s+/g, ' ').slice(0, 3000), lang: translation.pageLang };
+  }
+
+  /** Finds all text that is not translated yet, also what the page has added or changed. */
+  function collectRuns() {
+    clearTimeout(collectTimer);
+    collectTimer = 0;
+    if (!translation || !document.body) return;
+    const { done } = translation;
+    const busy = new Set([...translation.given.values()].flatMap((g) => g.run));
+    const runs = [];
+    let run = [];
+    const end = () => {
+      if (run.some((n) => /\p{L}/u.test(n.data))) runs.push(run);
+      run = [];
+    };
+    eachTextNode(document.body, (node) => {
+      const was = done.get(node);
+      if (was && was.shown !== node.data) done.delete(node);
+      if (busy.has(node) || done.has(node) || node.parentElement.closest(NOT_TRANSLATED)) end(); else run.push(node);
+    }, end, newPass(), KEEP);
+    end();
+    translation.waiting = runs;
+    pageObserver.observe(document.body, { childList: true, characterData: true, subtree: true });
+  }
+
+  /** What the user looks at comes first, then what follows, then what is above, then what is hidden. */
+  function distance(run, v) {
+    const range = document.createRange();
+    range.setStart(run[0], 0);
+    range.setEnd(run[run.length - 1], run[run.length - 1].data.length);
+    const r = range.getBoundingClientRect();
+    if (!r.width && !r.height) return Infinity;
+    if (r.bottom > v.top) return Math.max(0, r.top - v.top);
+    return v.top - r.bottom + 3 * v.height;
+  }
+
+  /** The next texts to translate, none when all is done, or null when the page is not being translated. */
+  function nextTexts() {
+    if (!translation) return null;
+    const v = viewport();
+    translation.waiting = translation.waiting.filter((run) => run.every((n) => n.isConnected));
+    const order = translation.waiting.map((run) => ({ run, at: distance(run, v) }));
+    // Sorting keeps the order of the page for equal places.
+    order.sort((a, b) => (a.at === b.at ? 0 : a.at - b.at));
+    const texts = [];
+    const ids = [];
+    let size = 0;
+    for (const { run } of order) {
+      const given = sentencesOf(run);
+      const id = ++translation.last;
+      translation.given.set(id, given);
+      ids.push({ id, count: given.pieces.length });
+      for (const p of given.pieces) { texts.push(p.text); size += p.text.length; }
+      if (size >= BATCH) break;
+    }
+    const taken = new Set(order.slice(0, ids.length).map((o) => o.run));
+    translation.waiting = translation.waiting.filter((run) => !taken.has(run));
+    return { ids, texts };
+  }
+
+  /**
+   * A sentence is translated as a whole, also when some of its words are in italics. But a link
+   * stays a link, so what is in it is translated by itself.
+   */
+  function sentencesOf(run) {
+    let text = '';
+    const parts = run.map((node) => {
+      const pre = /^(pre|break-spaces)/.test(getComputedStyle(node.parentElement).whiteSpace);
+      const start = text.length;
+      text += pre ? node.data : node.data.replace(/\s/g, ' ');
+      return { node, start, end: text.length, link: node.parentElement.closest('a,button,summary,label') };
+    });
+    const pieces = [];
+    const add = (a, b) => {
+      const inside = parts.filter((p) => p.end > a && p.start < b);
+      for (let i = 0; i < inside.length;) {
+        let j = i;
+        while (j + 1 < inside.length && inside[j + 1].link === inside[i].link) j++;
+        const from = Math.max(a, inside[i].start);
+        const to = Math.min(b, inside[j].end);
+        const all = text.slice(from, to);
+        const own = all.trim();
+        if (/\p{L}/u.test(own)) {
+          pieces.push({
+            from, to, text: own, holder: holderOf(inside.slice(i, j + 1), a, b),
+            before: all.slice(0, all.indexOf(own)), after: all.slice(all.indexOf(own) + own.length),
+          });
+        }
+        i = j + 1;
+      }
+    };
+    let from = 0;
+    for (const line of text.split('\n')) {
+      cut(text, from, from + line.length, translation.pageLang, add, LONGEST_SENTENCE);
+      from += line.length + 1;
+    }
+    return { run, parts, pieces, original: run.map((n) => n.data) };
+  }
+
+  /** The node that shows the whole sentence: the plain text around the words in italics, if there is any. */
+  function holderOf(parts, a, b) {
+    const depth = (n) => { let d = 0; for (let e = n.parentElement; e; e = e.parentElement) d++; return d; };
+    const size = (p) => p.node.data.slice(Math.max(0, a - p.start), b - p.start).trim().length;
+    const withText = parts.filter(size);
+    const least = Math.min(...withText.map((p) => depth(p.node)));
+    return withText.filter((p) => depth(p.node) === least).sort((p, q) => size(q) - size(p))[0].node;
+  }
+
+  /** Shows these translations; null keeps the text as it is. */
+  function putTexts(ids, texts) {
+    if (!translation) return;
+    let next = 0;
+    for (const { id, count } of ids) {
+      const given = translation.given.get(id);
+      const own = texts.slice(next, next += count);
+      translation.given.delete(id);
+      if (given) putRun(given, own);
+    }
+    // These changes are our own.
+    if (!pageObserver.takeRecords().some((r) => !translation.done.has(r.target))) return;
+    if (!collectTimer) collectTimer = setTimeout(collectRuns, 300);
+  }
+
+  function putRun({ run, parts, pieces, original }, texts) {
+    // The page has changed this text in the meantime; it will be found again.
+    if (run.some((n, i) => n.data !== original[i])) {
+      if (!collectTimer) collectTimer = setTimeout(collectRuns, 300);
+      return;
+    }
+    const holders = new Map();
+    const shown = parts.map((p, i) => {
+      let out = '';
+      let at = p.start;
+      const keep = (to) => { if (to > at) out += original[i].slice(at - p.start, to - p.start); };
+      pieces.forEach((piece, k) => {
+        if (texts[k] == null || piece.to <= p.start || piece.from >= p.end) return;
+        keep(Math.max(p.start, piece.from));
+        if (piece.holder === p.node) out += piece.before + texts[k] + piece.after;
+        if (!holders.has(p.node)) holders.set(p.node, piece.holder);
+        at = Math.min(p.end, piece.to);
+      });
+      keep(p.end);
+      return out;
+    });
+    const seen = run.map(seenPart);
+    run.forEach((node, i) => {
+      translation.done.set(node, { original: original[i], shown: shown[i], holder: holders.get(node) || node });
+      if (node.data !== shown[i]) node.data = shown[i];
+      seenChars.set(node, Math.floor(seen[i] * shown[i].length));
+    });
+  }
+
+  /** The share of the text that the user has seen. It stays the same when the language changes. */
+  const seenPart = (node) => (node.data.length ? Math.min(1, (seenChars.get(node) || 0) / node.data.length) : 0);
+
+  function showOriginal() {
+    if (!translation) return;
+    const { done, pageLang } = translation;
+    pageObserver.disconnect();
+    clearTimeout(collectTimer);
+    collectTimer = 0;
+    translation = null;
+    const seen = new Map([...done].map(([node, { holder }]) => [node, seenPart(holder)]));
+    for (const [node, { original, shown }] of done) {
+      if (node.data !== shown) continue;
+      if (original !== shown) node.data = original;
+      seenChars.set(node, Math.floor(seen.get(node) * original.length));
+    }
+    if (pageLang) document.documentElement.lang = pageLang; else document.documentElement.removeAttribute('lang');
   }
 
   let timer = 0;
@@ -673,7 +897,8 @@
   Object.defineProperty(window, '__reader', {
     value: Object.freeze({
       wordAt, selection, seenText, seenAround, setLearning, uncover, linkAt,
-      startAloud, showAloud, stopAloud, nextChapter,
+      startAloud, showAloud, aloudAt, stopAloud, nextChapter,
+      translatePage, nextTexts, putTexts, showOriginal,
       clear: () => highlight(null),
       deselect: () => window.getSelection().removeAllRanges(),
     }),

@@ -350,6 +350,29 @@ test('the story is cut into pieces to be read aloud, without the menus around it
   assert.ok(text.ends.includes(text.pieces.length - 1));
 });
 
+test('a word of the text that is read aloud is found by its place on the screen', async () => {
+  const page = await open(`<nav>Menu</nav><div id=story><p>She slept badly. Do you <b id=w>feel</b> tired?</p>${paragraphs(10)}</div>`);
+  const at = (id) => page.evaluate((id) => {
+    const r = document.getElementById(id).getBoundingClientRect();
+    return window.__reader.aloudAt((r.left + r.width / 2) / innerWidth, (r.top + r.height / 2) / innerHeight, 'en');
+  }, id);
+  assert.equal(await at('w'), null);
+  const text = await page.evaluate(() => window.__reader.startAloud());
+  const place = await at('w');
+  assert.equal(text.pieces[place.piece].slice(place.letter), 'feel tired?');
+  assert.equal(await page.evaluate(() => window.__reader.aloudAt(0.99, 0.99, 'en')), null);
+  // A little under the line, and a little after its end.
+  const nearby = await page.evaluate(() => {
+    const r = document.getElementById('w').getBoundingClientRect();
+    const p = document.createRange();
+    p.selectNodeContents(document.querySelector('#story p'));
+    const line = p.getBoundingClientRect();
+    return [[r.left + 5, r.bottom + 7], [line.right + 15, r.top + 5]].map(([x, y]) =>
+      window.__reader.aloudAt(x / innerWidth, y / innerHeight, 'en'));
+  });
+  assert.deepEqual(nearby.map((n) => n && text.pieces[n.piece].slice(n.letter)), ['feel tired?', 'tired?']);
+});
+
 test('reading aloud starts at the top of the screen, follows the word and does not tell AI more than was shown', async () => {
   const page = await open(paragraphs(60));
   await page.evaluate(() => window.scrollTo(0, document.getElementById('p20').offsetTop));
@@ -367,4 +390,62 @@ test('reading aloud starts at the top of the screen, follows the word and does n
   assert.ok(y > 0 && y < 0.72, `at ${y}`);
   await page.evaluate(() => window.__reader.stopAloud());
   assert.equal(await page.evaluate(() => CSS.highlights.has('reader-aloud')), false);
+});
+
+/** Translates everything that waits by writing every text in capitals. */
+const translateAll = (page) => page.evaluate(() => {
+  const asked = [];
+  for (let i = 0; i < 1000; i++) {
+    const { ids, texts } = window.__reader.nextTexts();
+    if (!ids.length) return asked;
+    asked.push(...texts);
+    window.__reader.putTexts(ids, texts.map((t) => (t === 'Keep me.' ? null : `[${t.toUpperCase()}]`)));
+  }
+  throw new Error('never ends');
+});
+
+test('the page is translated by sentences, links stay links, and the original comes back', async () => {
+  const html = `<nav><a href=#x>Home</a></nav><p id=a>She slept <i>very</i> badly. Keep me. He <b>ran</b>.</p>
+    <p id=b><a href=#s>Heart of the Ocean</a> by <a href=#l>Lady</a> At the bottom.</p><p id=c>one line<br>two  line</p>
+    <code>let x</code><p class=notranslate>menu</p><pre id=d>first row\nsecond row</pre><textarea>mine</textarea>`;
+  const page = await open(html);
+  const before = await page.evaluate(() => document.body.innerHTML);
+  assert.match((await page.evaluate(() => window.__reader.translatePage('ru'))).sample, /She slept very badly/);
+  const asked = await translateAll(page);
+  assert.ok(asked.includes('She slept very badly.'));
+  assert.ok(!asked.some((t) => /let x|menu|mine/.test(t)));
+  const text = (id) => page.evaluate((i) => document.getElementById(i).textContent, id);
+  assert.equal(await text('a'), '[SHE SLEPT VERY BADLY.] Keep me. [HE RAN.]');
+  assert.equal(await text('b'), '[HEART OF THE OCEAN] [BY] [LADY] [AT THE BOTTOM.]');
+  assert.equal(await page.evaluate(() => document.querySelector('#b a').textContent), '[HEART OF THE OCEAN]');
+  assert.equal(await text('c'), '[ONE LINE][TWO  LINE]');
+  assert.equal(await text('d'), '[FIRST ROW]\n[SECOND ROW]');
+  await page.evaluate(() => window.__reader.showOriginal());
+  assert.equal(await page.evaluate(() => document.body.innerHTML), before);
+  assert.equal(await page.evaluate(() => window.__reader.nextTexts()), null);
+  assert.equal(await page.evaluate(() => document.documentElement.hasAttribute('lang')), false);
+});
+
+test('translation starts with what is on the screen and follows what the page adds', async () => {
+  const page = await open(paragraphs(60));
+  await page.evaluate(() => { document.getElementById('p30').scrollIntoView(); window.__reader.translatePage('ru'); });
+  const first = await page.evaluate(() => { const b = window.__reader.nextTexts(); window.__reader.putTexts(b.ids, b.texts); return b.texts; });
+  assert.match(first[0], /number30/);
+  await translateAll(page);
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<p id=late>Late text.</p>'));
+  await settle();
+  assert.deepEqual(await translateAll(page), ['Late text.']);
+  await settle();
+  assert.deepEqual(await translateAll(page), []);
+});
+
+test('text that was not seen stays unseen in the translation and after it', async () => {
+  const page = await open(paragraphs(60));
+  await settle();
+  await page.evaluate(() => window.__reader.translatePage('ru'));
+  await translateAll(page);
+  assert.ok(!/NUMBER59/.test((await seen(page)).text));
+  assert.match((await seen(page)).text, /NUMBER0/);
+  await page.evaluate(() => window.__reader.showOriginal());
+  assert.ok(!(await seen(page)).text.includes('number59'));
 });

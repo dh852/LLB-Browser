@@ -164,4 +164,11 @@
     <string name="aloud_computer_no_voice">The computer has no voice yet, so the reserve voice is reading. Download the new archive for the computer and run install.bat.</string>
     <string name="aloud_computer_note">The voices on the computer sound better, but need it to be on. Without it the reserve voice of the phone reads.</string>
     <string name="aloud_computer_voice">%1$s, %2$s, on the computer</string>
+    <string name="translate_page">Translate page</string>
+    <string name="show_original">Show original</string>
+    <string name="page_nothing">There is no text to translate on this page yet.</string>
+    <string name="page_already_native">This page is already in your native language.</string>
+    <string name="page_failed">The page could not be translated. The first time needs the internet to download the language pack.</string>
+    <string name="aloud_after_translation">Reading starts when the whole page is translated.</string>
+    <string name="aloud_offer_reserve">The reserve is the ordinary voice of the phone for now. You can download natural voices for it too: free, about 130 MB, then they work offline.</string>
 </resources>

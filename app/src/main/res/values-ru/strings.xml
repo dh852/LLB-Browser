@@ -163,4 +163,11 @@
     <string name="aloud_computer_no_voice">На компьютере пока нет голоса, читает запасной. Скачайте новый архив для компьютера и запустите install.bat.</string>
     <string name="aloud_computer_note">Голоса на компьютере звучат лучше, но он должен быть включён. Без него читает запасной голос телефона.</string>
     <string name="aloud_computer_voice">%1$s, %2$s, на компьютере</string>
+    <string name="translate_page">Перевести страницу</string>
+    <string name="show_original">Показать оригинал</string>
+    <string name="page_nothing">На этой странице пока нет текста для перевода.</string>
+    <string name="page_already_native">Эта страница уже на вашем родном языке.</string>
+    <string name="page_failed">Не удалось перевести страницу. В первый раз нужен интернет, чтобы скачать словарь.</string>
+    <string name="aloud_after_translation">Чтение начнётся, когда страница переведётся до конца.</string>
+    <string name="aloud_offer_reserve">Запасным пока работает обычный голос телефона. Вместо него можно скачать живые: бесплатно, около 130 МБ, потом работают без интернета.</string>
 </resources>

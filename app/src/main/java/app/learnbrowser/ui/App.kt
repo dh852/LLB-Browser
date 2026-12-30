@@ -3,7 +3,9 @@ package app.learnbrowser.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -34,6 +36,10 @@ private val Dark = darkColorScheme(
 internal object Motion {
     fun <T> quick() = tween<T>(200, easing = FastOutSlowInEasing)
     fun <T> fade() = tween<T>(110)
+    /** Comes in and swings a little past its place. */
+    fun <T> springIn() = spring<T>(dampingRatio = 0.55f, stiffness = 380f)
+    /** Hops a little the other way and then goes. */
+    fun <T> springOut() = tween<T>(340, easing = CubicBezierEasing(0.36f, 0f, 0.66f, -0.56f))
 }
 
 private val Screen.depth get() = when (this) {

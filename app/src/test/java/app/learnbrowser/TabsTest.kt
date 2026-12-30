@@ -27,7 +27,7 @@ class TabsTest {
     private val settings = Settings(app)
 
     private object Silent : ReaderWebView.Listener {
-        override fun onTap(x: Float, y: Float) = Unit
+        override fun onTap(x: Float, y: Float, isSecond: Boolean) = Unit
         override fun onMoved() = Unit
         override fun onExplainSelection() = Unit
         override fun onPageChanged(page: PageState) = Unit

@@ -19,6 +19,7 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
@@ -37,6 +38,9 @@ import app.learnbrowser.books.Place
 import app.learnbrowser.data.Downloads
 import app.learnbrowser.data.FileOffer
 import app.learnbrowser.data.Language
+import java.io.ByteArrayInputStream
+import java.io.IOException
+import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -44,9 +48,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayInputStream
-import java.io.IOException
-import kotlin.coroutines.resume
 
 /**
  * A word or phrase on the page. [rect] is in fractions of the visible area,
@@ -70,10 +71,14 @@ data class PageState(val url: String, val title: String, val canGoBack: Boolean,
  * are the one thing a site could find out, because they are marked inside the page.
  */
 @SuppressLint("SetJavaScriptEnabled", "ViewConstructor")
-class ReaderWebView(context: Context, private val listener: Listener, private val books: BookPages? = null) : WebView(context) {
+class ReaderWebView(context: Context, private val listener: Listener, private val books: BookPages? = null) :
+    WebView(context), TranslatedPage {
     interface Listener {
-        /** A tap while [translating], in fractions of the visible area. The page does not get it. */
-        fun onTap(x: Float, y: Float)
+        /**
+         * A tap while [translating], in fractions of the visible area. The page does not get it.
+         * [isSecond] tells that it ends a double tap; the first tap of it was reported too.
+         */
+        fun onTap(x: Float, y: Float, isSecond: Boolean)
         fun onMoved()
         fun onExplainSelection()
         fun onPageChanged(page: PageState)
@@ -183,6 +188,7 @@ class ReaderWebView(context: Context, private val listener: Listener, private va
     /** The selection menu is open; a tap then only ends the selection. */
     private var selecting = false
     private var tapTaken = false
+    private val doubleTap = DoubleTap(ViewConfiguration.get(context).scaledDoubleTapSlop)
 
     private val gestures = GestureDetector(
         context,
@@ -199,7 +205,7 @@ class ReaderWebView(context: Context, private val listener: Listener, private va
                     callReader("deselect()")
                 } else if (translating && width > 0 && height > 0) {
                     tapTaken = true
-                    listener.onTap(e.x / width, e.y / height)
+                    listener.onTap(e.x / width, e.y / height, doubleTap.isSecond(e))
                 }
                 return false
             }
@@ -210,7 +216,7 @@ class ReaderWebView(context: Context, private val listener: Listener, private va
             }
         },
     ).apply {
-        // The second tap of a quick pair is a tap like any other.
+        // The second tap of a quick pair is a tap like any other, only [DoubleTap] notices it.
         setOnDoubleTapListener(null)
     }
 
@@ -457,32 +463,57 @@ class ReaderWebView(context: Context, private val listener: Listener, private va
         val ends = answer.getJSONArray("ends")
         return AloudText(
             answer.optString("title"), List(pieces.length(), pieces::getString), List(ends.length(), ends::getInt).toSet(),
-            answer.optInt("first"), answer.optString("lang").substringBefore('-').lowercase().takeIf { it.isNotEmpty() }?.let(::Language),
+            answer.optInt("first"), languageIn(answer),
         )
     }
 
     fun showAloud(place: AloudPlace) = callReader("showAloud(${place.piece}, ${place.start}, ${place.end})")
 
+    /** The word at this place in the text that is read aloud: its piece and its first letter in the piece. */
+    suspend fun aloudAt(x: Float, y: Float, language: String): Pair<Int, Int>? =
+        ask("aloudAt($x, $y, ${JSONObject.quote(language)})")?.let { it.getInt("piece") to it.getInt("letter") }
+
     fun stopAloud() = callReader("stopAloud()")
 
     /**
      * Opens the next chapter of a book that has any text and prepares it, or returns null after the last one.
-     * [onOpen] hears the address before it is opened.
+     * [onOpen] hears the address before it is opened, and [prepare] works on the page before it is read.
      */
-    suspend fun nextAloud(onOpen: (String) -> Unit): AloudText? {
+    suspend fun nextAloud(onOpen: (String) -> Unit, prepare: suspend () -> Unit): AloudText? {
         while (BookPages.isBook(url)) {
             val next = ask("nextChapter()")?.optString("href")?.takeIf(BookPages::isBook) ?: return null
             onOpen(next)
             loadUrl(next)
-            val text = withTimeoutOrNull(NEXT_CHAPTER_MS) {
+            withTimeoutOrNull(NEXT_CHAPTER_MS) {
                 while (progress < 100 || url != next || awaited != null) delay(200)
-                startAloud()
             } ?: return null
+            prepare()
+            val text = startAloud() ?: return null
             // Some chapters are only a picture.
             if (text.pieces.isNotEmpty()) return text.copy(first = 0)
         }
         return null
     }
+
+    override val isWatched get() = isShown && windowVisibility == VISIBLE
+
+    override suspend fun startTranslation(native: Language): PageSample? =
+        ask("translatePage(${JSONObject.quote(native.code)})")?.let { PageSample(it.optString("sample"), languageIn(it)) }
+
+    override suspend fun nextTexts(): PageTexts? {
+        val answer = ask("nextTexts()") ?: return null
+        val ids = answer.getJSONArray("ids")
+        val texts = answer.getJSONArray("texts")
+        return PageTexts(if (ids.length() == 0) "" else ids.toString(), List(texts.length(), texts::getString))
+    }
+
+    override fun putTexts(ids: String, texts: List<String?>) = callReader("putTexts($ids, ${JSONArray(texts)})")
+
+    override fun showOriginal() = callReader("showOriginal()")
+
+    /** What the page says about its language. */
+    private fun languageIn(answer: JSONObject) =
+        answer.optString("lang").substringBefore('-').lowercase().takeIf { it.isNotEmpty() }?.let(::Language)
 
     fun clearHighlight() = callReader("clear()")
 

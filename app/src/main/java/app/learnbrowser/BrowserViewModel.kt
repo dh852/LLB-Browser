@@ -49,8 +49,11 @@ import app.learnbrowser.data.WordStore
 import app.learnbrowser.data.measureVoice
 import app.learnbrowser.web.LearningWord
 import app.learnbrowser.web.PageText
+import app.learnbrowser.web.PageTranslation
 import app.learnbrowser.web.SavedTab
+import app.learnbrowser.web.TranslatedPage
 import java.io.IOException
+import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -59,7 +62,6 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.LocalDate
 
 enum class Screen { ONBOARDING, BROWSER, SETTINGS, WORDS, REVIEW, BOOKS, DOWNLOADS, GUIDE }
 
@@ -115,6 +117,8 @@ class BrowserViewModel(
     private val voicePack: VoicePack = VoicePack(application),
     private val aloudPack: VoicePack = VoicePack(application, VoicePack.ALOUD),
     private val computerVoice: ComputerVoice? = null,
+    /** Its own one: a page in a third language must not take the packs away from the words. */
+    private val pageTranslator: QuickTranslator = translator,
     private val downloads: Downloads = Downloads(application),
     val bookPages: BookPages = BookPages(application, BookStore(application)),
     private val io: CoroutineDispatcher = Dispatchers.IO,
@@ -137,6 +141,7 @@ class BrowserViewModel(
     ) : this(
         application, settings, WordStore(application), MlKitTranslator(), ai = computers, computers = computers,
         voice = NaturalVoice(application, settings, pack, computerVoice), voicePack = pack, computerVoice = computerVoice,
+        pageTranslator = MlKitTranslator(),
     )
 
     var screen by mutableStateOf(if (settings.target == null) Screen.ONBOARDING else Screen.BROWSER)
@@ -197,6 +202,11 @@ class BrowserViewModel(
 
     /** Reads pages and books aloud. */
     val aloud = AloudModel(application, viewModelScope, settings, aloudPack, computerVoice) { listOfNotNull(languages?.target, languages?.native) }
+
+    /** The translation of the page in this tab into the native language, or null before the languages are chosen. */
+    fun translationOf(page: TranslatedPage, onProblem: (PageTranslation.Problem) -> Unit) = languages?.let { pair ->
+        PageTranslation(viewModelScope, page, pageTranslator, { listOf(pair.target, pair.native) }, pair.native, onProblem)
+    }
 
     private var lookup: Lookup? = null
     private var wordJob: Job? = null

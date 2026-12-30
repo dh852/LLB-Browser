@@ -99,6 +99,11 @@ class AloudModel(
     fun skip(seconds: Float) = reader.skip(seconds)
     fun goTo(seconds: Float) = reader.goTo(seconds)
 
+    fun readFrom(piece: Int, letter: Int) {
+        held = false
+        reader.goToWord(piece, letter)
+    }
+
     fun stop() {
         reader.stop()
         page?.hide()

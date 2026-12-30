@@ -33,6 +33,10 @@ class BrowserTab(url: String = "", title: String = "") {
     /** Null while the tab sleeps: it was not opened since the start, or gave its memory to others. */
     var web by mutableStateOf<ReaderWebView?>(null)
         internal set
+
+    /** The translation of the page that is or was last shown here. */
+    var translation by mutableStateOf<PageTranslation?>(null)
+    val isTranslated get() = translation.let { it != null && it.state != PageTranslation.State.OFF }
     internal var history: Bundle? = null
     internal var crashes = 0
     internal var lastUsed = 0L
@@ -85,16 +89,14 @@ class Tabs(
         val index = all.indexOf(tab)
         if (index < 0) return
         all.removeAt(index)
-        tab.web?.let(::retire)
-        tab.web = null
+        retire(tab)
         if (all.isEmpty()) all += BrowserTab()
         if (tab === current) show(all[index.coerceAtMost(all.lastIndex)]) else changed()
     }
 
     /** The page's process died. After a second crash the page is not opened again by itself. */
     fun crashed(tab: BrowserTab) {
-        tab.web?.let(::retire)
-        tab.web = null
+        retire(tab)
         tab.history = null
         tab.loadProblem = null
         tab.progress = 100
@@ -115,8 +117,7 @@ class Tabs(
     }
 
     fun destroy() = all.forEach { tab ->
-        tab.web?.let(::retire)
-        tab.web = null
+        retire(tab)
     }
 
     private fun wake(tab: BrowserTab) {
@@ -132,14 +133,17 @@ class Tabs(
     private fun sleep(tab: BrowserTab) {
         val web = tab.web ?: return
         tab.history = Bundle().also(web::saveState)
-        tab.web = null
+        retire(tab)
         tab.progress = 100
         tab.loadProblem = null
-        retire(web)
     }
 
     /** Later, because the page may still be on the screen or in the middle of a call to the app. */
-    private fun retire(web: ReaderWebView) {
+    private fun retire(tab: BrowserTab) {
+        val web = tab.web ?: return
+        tab.web = null
+        tab.translation?.cancel()
+        tab.translation = null
         Handler(Looper.getMainLooper()).post {
             (web.parent as? ViewGroup)?.removeView(web)
             web.destroy()

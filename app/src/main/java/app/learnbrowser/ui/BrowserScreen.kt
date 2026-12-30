@@ -1,6 +1,8 @@
 package app.learnbrowser.ui
 
 import android.graphics.Bitmap
+import android.os.SystemClock
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -47,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -64,15 +67,19 @@ import app.learnbrowser.BrowserViewModel
 import app.learnbrowser.R
 import app.learnbrowser.aloud.AloudPage
 import app.learnbrowser.aloud.AloudPlace
+import app.learnbrowser.aloud.AloudText
 import app.learnbrowser.books.BookPages
 import app.learnbrowser.data.FileOffer
 import app.learnbrowser.web.BrowserTab
 import app.learnbrowser.web.LoadProblem
 import app.learnbrowser.web.PageState
+import app.learnbrowser.web.PageTranslation
 import app.learnbrowser.web.ReaderWebView
 import app.learnbrowser.web.Tabs
 import app.learnbrowser.web.displayAddress
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -120,11 +127,16 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
     val startReading: () -> Unit = {
         model.closePopup()
         scope.launch {
+            // Text that is still being replaced cannot be followed.
+            tab.translation?.takeIf { it.state == PageTranslation.State.WORKING }?.let {
+                Toast.makeText(context, R.string.aloud_after_translation, Toast.LENGTH_LONG).show()
+                if (!it.finish()) return@launch
+            }
             val text = web.startAloud()
             if (text == null || text.pieces.isEmpty()) {
                 Toast.makeText(context, R.string.aloud_nothing, Toast.LENGTH_LONG).show()
             } else {
-                aloudPage = TabAloudPage(web, tab.url).also { model.aloud.start(text, it) }
+                aloudPage = TabAloudPage(web, tab, tab.url).also { model.aloud.start(text, it) }
             }
         }
     }
@@ -132,6 +144,24 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
     LaunchedEffect(hasLeft) { if (hasLeft) stopReading() }
     LaunchedEffect(model.popup != null || model.explanation != null || model.chatOpen) {
         model.aloud.hold(model.popup != null || model.explanation != null || model.chatOpen)
+    }
+
+    val showTranslation = {
+        model.closePopup()
+        stopReading()
+        tab.translation = model.translationOf(web) { problem ->
+            val text = when (problem) {
+                PageTranslation.Problem.NOTHING -> R.string.page_nothing
+                PageTranslation.Problem.ALREADY_NATIVE -> R.string.page_already_native
+                PageTranslation.Problem.FAILED -> R.string.page_failed
+            }
+            Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+        }?.also { it.start() }
+    }
+    val showOriginal = {
+        stopReading()
+        tab.translation?.showOriginal()
+        Unit
     }
 
     /** A new tab grows out of the button that opened it. */
@@ -143,7 +173,10 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
         tabs.add()
         tabs.current
     }
-    LaunchedEffect(web, model.translateOnTap, isReading) { web.translating = model.translateOnTap || isReading }
+    LaunchedEffect(web, model.translateOnTap, isReading, tab.isTranslated) {
+        // A translated page is for reading and browsing: its words are not the ones being learned.
+        web.translating = isReading || model.translateOnTap && !tab.isTranslated
+    }
     LaunchedEffect(web, model.learningWords) {
         model.languages?.let { web.setLearning(model.learningWords, it.target.code) }
     }
@@ -188,7 +221,8 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                     )
                     BrowserMenu(model, onContents = BookPages.idOf(url.toUri())?.let { id ->
                         { model.closePopup(); web.loadUrl(model.bookPages.contentsUrl(id)) }
-                    }, onRead = startReading.takeIf { url.isNotEmpty() && !isReading })
+                    }, onRead = startReading.takeIf { url.isNotEmpty() && !isReading }, isTranslated = tab.isTranslated,
+                        onTranslate = (if (tab.isTranslated) showOriginal else showTranslation).takeIf { url.isNotEmpty() })
                 } else {
                     AddressInput(typed, { newAddress = it }, Modifier.weight(1f)) { newAddress = null; web.open(it) }
                 }
@@ -198,13 +232,20 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                 if (url.isEmpty()) {
                     EmptyPage(model.dueCount, model::openBooks, model::startReview)
                 } else {
-                    TranslateButton(model.translateOnTap, Modifier.align(Alignment.BottomEnd), model::toggleTranslateOnTap)
-                    Appearing(Unit.takeIf { model.showsModeHint }) { ModeHint(model::closeModeHint) }
+                    // While the page is read aloud, taps translate anyway; a translated page has nothing to translate.
+                    val hasButton = !isReading && !tab.isTranslated
+                    TranslateButton(
+                        model.translateOnTap, isShown = hasButton, Modifier.align(Alignment.BottomEnd), model::toggleTranslateOnTap,
+                    )
+                    Appearing(Unit.takeIf { model.showsModeHint && hasButton }) { ModeHint(model::closeModeHint) }
                 }
                 tab.loadProblem?.let {
                     LoadProblemView(it, Modifier.align(Alignment.BottomCenter), web::loadUrl, web::keepWaiting)
                 }
                 // Over the page, so that the page does not jump when the line comes and goes.
+                Appearing(Unit.takeIf { tab.progress == 100 && tab.translation?.state == PageTranslation.State.WORKING }) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
                 Appearing(tab.progress.takeIf { it < 100 }) { percent ->
                     val shown by animateFloatAsState(percent / 100f, Motion.quick(), label = "progress")
                     LinearProgressIndicator({ shown }, Modifier.fillMaxWidth())
@@ -286,24 +327,33 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
 }
 
 @Composable
-private fun BrowserMenu(model: BrowserViewModel, onContents: (() -> Unit)?, onRead: (() -> Unit)?) {
+private fun BrowserMenu(
+    model: BrowserViewModel, onContents: (() -> Unit)?, onRead: (() -> Unit)?, isTranslated: Boolean, onTranslate: (() -> Unit)?,
+) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton({ model.refreshDue(); open = true }) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.menu)) }
         DropdownMenu(open, { open = false }) {
-            MenuItems(model, onContents, onRead) { open = false }
+            MenuItems(model, onContents, onRead, isTranslated, onTranslate) { open = false }
         }
     }
 }
 
 @Composable
-internal fun MenuItems(model: BrowserViewModel, onContents: (() -> Unit)?, onRead: (() -> Unit)?, onClose: () -> Unit) {
+internal fun MenuItems(
+    model: BrowserViewModel, onContents: (() -> Unit)?, onRead: (() -> Unit)?, isTranslated: Boolean, onTranslate: (() -> Unit)?,
+    onClose: () -> Unit,
+) {
     @Composable
     fun Item(icon: Int, text: String, onClick: () -> Unit) = DropdownMenuItem(
         { Text(text) }, { onClose(); onClick() },
         leadingIcon = { Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.primary) },
     )
     if (onRead != null) Item(R.drawable.ic_headphones, stringResource(R.string.read_aloud), onRead)
+    if (onTranslate != null) {
+        if (isTranslated) Item(R.drawable.ic_file, stringResource(R.string.show_original), onTranslate)
+        else Item(R.drawable.ic_translate, stringResource(R.string.translate_page), onTranslate)
+    }
     if (onContents != null) Item(R.drawable.ic_list, stringResource(R.string.contents), onContents)
     if (model.dueCount > 0) {
         Item(R.drawable.ic_cards, stringResource(R.string.review_count, model.dueCount), model::startReview)
@@ -323,7 +373,7 @@ private fun <T : Any> Appearing(value: T?, content: @Composable (T) -> Unit) {
 }
 
 /** The page of a tab that is being read. [address] follows the reading to the next chapters. */
-private class TabAloudPage(val web: ReaderWebView, address: String) : AloudPage {
+private class TabAloudPage(val web: ReaderWebView, private val tab: BrowserTab, address: String) : AloudPage {
     private var address = address
     private var isMoving = false
 
@@ -336,9 +386,12 @@ private class TabAloudPage(val web: ReaderWebView, address: String) : AloudPage 
 
     override fun show(place: AloudPlace) = web.showAloud(place)
     override fun hide() = web.stopAloud()
-    override suspend fun next() = web.nextAloud {
-        address = it
-        isMoving = true
+    override suspend fun next(): AloudText? {
+        val wasTranslated = tab.isTranslated
+        return web.nextAloud(onOpen = { address = it; isMoving = true }) {
+            // A book that is read in translation goes on in translation.
+            if (wasTranslated) tab.translation?.run { start(); finish() }
+        }
     }
 }
 
@@ -349,12 +402,17 @@ private class TabListener(
     private val tab: BrowserTab,
     private val tabs: () -> Tabs,
 ) : ReaderWebView.Listener {
-    override fun onTap(x: Float, y: Float) {
+    private var tap: Job? = null
+
+    override fun onTap(x: Float, y: Float, isSecond: Boolean) {
+        if (isSecond && model.aloud.state != null) return readFrom(x, y)
         // The first tap outside the pop-up only closes it.
         if (model.popup != null) return onMoved()
         val language = model.languages?.target?.code ?: return
-        scope.launch {
+        val time = SystemClock.uptimeMillis()
+        tap = scope.launch {
             val web = tab.web ?: return@launch
+            if (tab.isTranslated) return@launch
             // At once, so that the page does not move away from under the finger.
             model.aloud.hold(true)
             // A chapter ends with a link to the next one; it works without leaving the translate mode.
@@ -362,7 +420,25 @@ private class TabListener(
             val word = if (followed) null else web.wordAt(x, y, language)
             // While a page is read aloud, taps translate without the mode, so there is nothing to explain.
             if (model.aloud.state == null) model.countTap(foundWord = followed || word != null)
+            // The word is marked already; its translation would only flash if this becomes a double tap.
+            if (word != null && model.aloud.state != null) {
+                delay(time + ViewConfiguration.getDoubleTapTimeout() - SystemClock.uptimeMillis())
+            }
             if (word != null) model.openPopup(word) else model.aloud.hold(false)
+        }
+    }
+
+    /** A double tap while the page is read aloud: the reading goes on from this word. */
+    private fun readFrom(x: Float, y: Float) {
+        val language = model.languages?.target?.code ?: return
+        scope.launch {
+            val web = tab.web ?: return@launch
+            // Text that is not read, such as a menu, is only translated.
+            val (piece, letter) = web.aloudAt(x, y, language) ?: return@launch
+            tap?.cancel()
+            model.aloud.readFrom(piece, letter)
+            model.closePopup()
+            web.clearHighlight()
         }
     }
 
@@ -412,15 +488,20 @@ private class TabListener(
     }
 }
 
-/** Switches between browsing and translating. Filled with colour while taps translate. */
+/** How far the button goes down to be out of sight: its size, the space under it and its shadow. */
+private val BUTTON_WAY = 88.dp
+
+/** Switches between browsing and translating. Filled with colour while taps translate. Hides under the page. */
 @Composable
-private fun TranslateButton(on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun TranslateButton(on: Boolean, isShown: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val fill by animateColorAsState(if (on) colors.primary else colors.surfaceContainerHighest, Motion.quick(), label = "fill")
     val ink by animateColorAsState(if (on) colors.onPrimary else colors.onSurfaceVariant, Motion.quick(), label = "ink")
+    val way by animateFloatAsState(if (isShown) 0f else 1f, if (isShown) Motion.springIn() else Motion.springOut(), label = "way")
+    if (!isShown && way >= 1f) return
     FloatingActionButton(
-        onClick,
-        modifier.padding(16.dp).semantics { toggleableState = ToggleableState(on) },
+        { if (isShown) onClick() },
+        modifier.graphicsLayer { translationY = way * BUTTON_WAY.toPx() }.padding(16.dp).semantics { toggleableState = ToggleableState(on) },
         shape = CircleShape,
         containerColor = fill,
         contentColor = ink,
