@@ -3,6 +3,7 @@ package app.learnbrowser
 import android.app.Application
 import android.graphics.Bitmap
 import androidx.test.core.app.ApplicationProvider
+import app.learnbrowser.data.FileOffer
 import app.learnbrowser.data.Settings
 import app.learnbrowser.web.BrowserTab
 import app.learnbrowser.web.LoadProblem
@@ -33,6 +34,7 @@ class TabsTest {
         override fun onIcon(icon: Bitmap) = Unit
         override fun onProgress(percent: Int) = Unit
         override fun onLoadProblem(problem: LoadProblem?) = Unit
+        override fun onFile(offer: FileOffer) = Unit
         override fun onPageCrashed() = Unit
     }
 

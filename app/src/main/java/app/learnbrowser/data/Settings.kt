@@ -2,10 +2,12 @@ package app.learnbrowser.data
 
 import android.content.Context
 import androidx.core.content.edit
+import app.learnbrowser.ai.Away
 import app.learnbrowser.ai.Computer
 import app.learnbrowser.web.SavedTab
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
 
 class Settings(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -38,6 +40,24 @@ class Settings(context: Context) {
         putString("tabs", JSONArray(tabs.map { JSONObject().put("url", it.url).put("title", it.title) }).toString())
         putInt("current_tab", current)
     }
+
+    /** The natural voice for English, or null for the voice of the phone. */
+    var speaker: Speaker?
+        get() = prefs.getString("speaker", null)?.let { name -> Speaker.entries.firstOrNull { it.name == name } }
+        set(value) = prefs.edit { putString("speaker", value?.name) }
+
+    /** The way to the computer from outside the home network, or null while the computer has not given it. */
+    var away: Away?
+        get() = Away(prefs.getString("away_address", null) ?: return null, prefs.getString("away_key", null) ?: return null)
+        set(value) = prefs.edit {
+            putString("away_address", value?.address)
+            putString("away_key", value?.key)
+        }
+
+    /** A random name by which the computer knows this phone. */
+    val phoneId: String
+        get() = prefs.getString("phone_id", null)
+            ?: UUID.randomUUID().toString().also { prefs.edit { putString("phone_id", it) } }
 
     /** The computer that runs the AI model, or null until it is found. */
     var computer: Computer?

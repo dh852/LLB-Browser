@@ -44,7 +44,8 @@ class PageLoadingTest {
                 override fun onPageChanged(page: PageState) = Unit
                 override fun onIcon(icon: Bitmap) = Unit
                 override fun onProgress(percent: Int) = Unit
-                override fun onPageCrashed() = Unit
+                override fun onFile(offer: app.learnbrowser.data.FileOffer) = Unit
+        override fun onPageCrashed() = Unit
                 override fun onLoadProblem(problem: LoadProblem?) {
                     this@PageLoadingTest.problem = problem
                 }

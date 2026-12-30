@@ -3,6 +3,12 @@ package app.learnbrowser.ui
 import android.graphics.Bitmap
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +42,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -50,6 +60,7 @@ import androidx.core.net.toUri
 import app.learnbrowser.BrowserViewModel
 import app.learnbrowser.R
 import app.learnbrowser.books.BookPages
+import app.learnbrowser.data.FileOffer
 import app.learnbrowser.web.BrowserTab
 import app.learnbrowser.web.LoadProblem
 import app.learnbrowser.web.PageState
@@ -93,11 +104,18 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
     val tab = tabs.current
     val web = tab.web ?: return
     val url = tab.url
+    /** Where the page is on the screen. */
+    var pagePlace by remember { mutableStateOf(Rect.Zero) }
+    var tabsButton by remember { mutableStateOf(Rect.Zero) }
+
+    /** A new tab grows out of the button that opened it. */
+    var growing by remember { mutableStateOf<BrowserTab?>(null) }
+    val growth = remember { Animatable(0f) }
     val openNewTab = {
         model.closePopup()
         newAddress = null
-        tabsOpen = false
         tabs.add()
+        tabs.current
     }
     LaunchedEffect(web, model.translateOnTap) { web.translating = model.translateOnTap }
     LaunchedEffect(web, model.learningWords) {
@@ -130,7 +148,6 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
     BackHandler(tab.canGoBack) { web.goBack() }
     BackHandler(model.popup != null) { model.closePopup() }
     BackHandler(newAddress != null) { newAddress = null }
-    BackHandler(tabsOpen) { tabsOpen = false }
 
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding()) {
@@ -150,8 +167,7 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                     AddressInput(typed, { newAddress = it }, Modifier.weight(1f)) { newAddress = null; web.open(it) }
                 }
             }
-            if (tab.progress < 100) LinearProgressIndicator({ tab.progress / 100f }, Modifier.fillMaxWidth())
-            Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+            Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().onGloballyPositioned { pagePlace = it.boundsInRoot() }) {
                 key(web) { AndroidView({ web.apply { (parent as? ViewGroup)?.removeView(this) } }, Modifier.fillMaxSize()) }
                 if (url.isEmpty()) {
                     EmptyPage(model.dueCount, model::openBooks, model::startReview)
@@ -161,13 +177,18 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                 tab.loadProblem?.let {
                     LoadProblemView(it, Modifier.align(Alignment.BottomCenter), web::loadUrl, web::keepWaiting)
                 }
-                newAddress?.let { typed ->
+                // Over the page, so that the page does not jump when the line comes and goes.
+                Appearing(tab.progress.takeIf { it < 100 }) { percent ->
+                    val shown by animateFloatAsState(percent / 100f, Motion.quick(), label = "progress")
+                    LinearProgressIndicator({ shown }, Modifier.fillMaxWidth())
+                }
+                Appearing(newAddress) { typed ->
                     AddressPanel(
                         url, tab.title, tab.icon, showPage = url.isNotEmpty() && !BookPages.isBook(url) && typed.text.isEmpty(),
                         onEdit = { newAddress = it }, onClose = { newAddress = null },
                     )
                 }
-                model.popup?.let { popup ->
+                Appearing(model.popup) { popup ->
                     WordPopupCard(popup, model::mark, model::say) {
                         scope.launch { model.explain(popup.word, popup.sentence, web.seenAround(model.contextLimit(EXPLAIN_CONTEXT))) }
                     }
@@ -182,24 +203,39 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                     BarButton(R.drawable.ic_home, R.string.home, enabled = url.isNotEmpty()) { newAddress = null; web.openStart() }
                 }
                 BarButton(R.drawable.ic_chat, R.string.chat) { model.closePopup(); model.chatOpen = true }
-                TabsButton(tabs.all.size, onLongClick = openNewTab) {
-                    model.closePopup()
-                    newAddress = null
-                    tabs.takePicture()
-                    tabsOpen = true
+                Box(Modifier.onGloballyPositioned { tabsButton = it.boundsInRoot() }) {
+                    TabsButton(
+                        tabs.all.size,
+                        onLongClick = {
+                            scope.launch {
+                                growth.snapTo(0f)
+                                growing = openNewTab()
+                                growth.animateTo(1f, Motion.quick())
+                                growing = null
+                            }
+                        },
+                    ) {
+                        model.closePopup()
+                        newAddress = null
+                        tabs.takePicture()
+                        tabsOpen = true
+                    }
                 }
             }
         }
+        growing?.let { MovingPage(it, pagePlace, fade = { meltingAt(growth.value) }) { lerp(Rect(tabsButton.center, 1f), pagePlace, growth.value) } }
         if (tabsOpen) {
             TabsScreen(
-                tabs.all, tab,
-                onOpen = { tabsOpen = false; tabs.show(it) },
+                tabs.all, tab, pagePlace,
+                onOpen = tabs::show,
                 onClose = tabs::close,
                 onAdd = openNewTab,
+                onClosed = { tabsOpen = false },
             )
         }
     }
 
+    model.fileOffer?.let { FileOfferDialog(it, model::decideOnFile) }
     model.explanation?.let {
         ExplanationSheet(
             it, model::closeExplanation, onAsk = model::askAboutExplanation, onRetry = model::continueExplanation,
@@ -225,15 +261,34 @@ private fun BrowserMenu(model: BrowserViewModel, onContents: (() -> Unit)?) {
     Box {
         IconButton({ model.refreshDue(); open = true }) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.menu)) }
         DropdownMenu(open, { open = false }) {
-            if (onContents != null) DropdownMenuItem({ Text(stringResource(R.string.contents)) }, { open = false; onContents() })
-            if (model.dueCount > 0) {
-                DropdownMenuItem({ Text(stringResource(R.string.review_count, model.dueCount)) }, { open = false; model.startReview() })
-            }
-            DropdownMenuItem({ Text(stringResource(R.string.my_words)) }, { open = false; model.openWords() })
-            DropdownMenuItem({ Text(stringResource(R.string.books)) }, { open = false; model.openBooks() })
-            DropdownMenuItem({ Text(stringResource(R.string.settings)) }, { open = false; model.openSettings() })
+            MenuItems(model, onContents) { open = false }
         }
     }
+}
+
+@Composable
+internal fun MenuItems(model: BrowserViewModel, onContents: (() -> Unit)?, onClose: () -> Unit) {
+    @Composable
+    fun Item(icon: Int, text: String, onClick: () -> Unit) = DropdownMenuItem(
+        { Text(text) }, { onClose(); onClick() },
+        leadingIcon = { Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.primary) },
+    )
+    if (onContents != null) Item(R.drawable.ic_list, stringResource(R.string.contents), onContents)
+    if (model.dueCount > 0) {
+        Item(R.drawable.ic_cards, stringResource(R.string.review_count, model.dueCount), model::startReview)
+    }
+    Item(R.drawable.ic_words, stringResource(R.string.my_words), model::openWords)
+    Item(R.drawable.ic_book, stringResource(R.string.books), model::openBooks)
+    Item(R.drawable.ic_download, stringResource(R.string.downloads), model::openDownloads)
+    Item(R.drawable.ic_settings, stringResource(R.string.settings), model::openSettings)
+}
+
+/** Shows the content while there is a value, and fades it in and out. The last value stays while it goes. */
+@Composable
+private fun <T : Any> Appearing(value: T?, content: @Composable (T) -> Unit) {
+    var last by remember { mutableStateOf(value) }
+    if (value != null) last = value
+    AnimatedVisibility(value != null, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) { last?.let { content(it) } }
 }
 
 /** Passes on what happens in one tab. Only the tab on the screen can touch the pop-up. */
@@ -290,6 +345,10 @@ private class TabListener(
         tab.loadProblem = problem
     }
 
+    override fun onFile(offer: FileOffer) {
+        if (tab === tabs().current) model.offerFile(offer)
+    }
+
     override fun onPageCrashed() {
         if (tab === tabs().current) model.closePopup()
         tabs().crashed(tab)
@@ -300,12 +359,14 @@ private class TabListener(
 @Composable
 private fun TranslateButton(on: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val fill by animateColorAsState(if (on) colors.primary else colors.surfaceContainerHighest, Motion.quick(), label = "fill")
+    val ink by animateColorAsState(if (on) colors.onPrimary else colors.onSurfaceVariant, Motion.quick(), label = "ink")
     FloatingActionButton(
         onClick,
         modifier.padding(16.dp).semantics { toggleableState = ToggleableState(on) },
         shape = CircleShape,
-        containerColor = if (on) colors.primary else colors.surfaceContainerHighest,
-        contentColor = if (on) colors.onPrimary else colors.onSurfaceVariant,
+        containerColor = fill,
+        contentColor = ink,
     ) { Icon(painterResource(R.drawable.ic_translate), stringResource(R.string.translate_on_tap)) }
 }
 

@@ -1,6 +1,7 @@
 package app.learnbrowser
 
 import app.learnbrowser.ai.AiException
+import app.learnbrowser.ai.Away
 import app.learnbrowser.ai.ChatMessage
 import app.learnbrowser.ai.Computer
 import app.learnbrowser.ai.ComputerAiService
@@ -152,5 +153,68 @@ class ComputerAiServiceTest {
     fun `answers in another shape are not shown as a translation`() {
         assertNull(ComputerAiService.parseMeaning("I am not sure."))
         assertNull(ComputerAiService.parseMeaning("""{"dictionary_form":"a","translation":""}"""))
+    }
+
+    private val internet = MockWebServer()
+    private var away: Away? = null
+
+    /** The phone is away from home: [server] is the computer as seen from the internet. */
+    private fun awayService(finder: ComputerFinder): ComputerAiService {
+        computer = Computer("127.0.0.1:1", "gemma")
+        away = Away("http://127.0.0.1:${server.port}", "secret")
+        return ComputerAiService({ computer }, onMoved = { computer = it }, finder, away = { away }, onAway = { away = it })
+    }
+    private val strangeWifi = ComputerFinder({ listOf(InetAddress.getByName("127.0.0.1")) }, port = 1)
+    private fun ComputerAiService.ask() = runBlocking { chat(listOf(ChatMessage(true, "Кто?")), page, pair).toList().joinToString("") }
+
+    @Test
+    fun `away from home the question goes over the internet with the key`() {
+        for (finder in listOf(nobody, strangeWifi)) {
+            answer("Джон.")
+            assertEquals("Джон.", awayService(finder).ask())
+            assertEquals("Bearer secret", server.takeRequest().headers["Authorization"])
+        }
+    }
+
+    @Test
+    fun `at home the internet is not used and the key is not sent`() {
+        val known = Computer("127.0.0.1:${server.port}", "gemma")
+        internet.start()
+        answer("Дома.")
+        val service = ComputerAiService(
+            { known }, {}, ComputerFinder({ listOf(InetAddress.getByName("127.0.0.1")) }, port = 1),
+            away = { Away("http://127.0.0.1:${internet.port}", "secret") },
+        )
+        assertEquals("Дома.", service.ask())
+        assertNull(server.takeRequest().headers["Authorization"])
+        assertEquals(0, internet.requestCount)
+        internet.close()
+    }
+
+    @Test
+    fun `the reasons of a refusal over the internet are told apart`() {
+        val service = awayService(nobody)
+        server.enqueue(MockResponse(code = 401))
+        assertEquals(AiException.Reason.KEY_REFUSED, reasonOf { service.ask() })
+        server.enqueue(MockResponse(code = 502))
+        assertEquals(AiException.Reason.COMPUTER_OFF, reasonOf { service.ask() })
+    }
+
+    @Test
+    fun `the key is taken at home, and only with a protected address`() = runBlocking {
+        val service = ComputerAiService(
+            { computer }, {}, nobody, away = { away }, onAway = { away = it }, phoneId = { "phone-1" }, pairPort = server.port,
+        )
+        server.enqueue(MockResponse(code = 403))
+        service.pair("127.0.0.1:11434")
+        server.enqueue(MockResponse(body = """{"address":"http://reader.example.ts.net","key":"k"}"""))
+        service.pair("127.0.0.1:11434")
+        assertNull(away)
+        server.enqueue(MockResponse(body = """{"address":"https://reader.example.ts.net","key":"k"}"""))
+        service.pair("127.0.0.1:11434")
+        assertEquals(Away("https://reader.example.ts.net", "k"), away)
+        val request = server.takeRequest()
+        assertEquals("/pair", request.target)
+        assertEquals("phone-1", request.headers["X-LLB-Phone"])
     }
 }

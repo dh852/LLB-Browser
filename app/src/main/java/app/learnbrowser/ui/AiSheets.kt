@@ -93,6 +93,7 @@ private fun errorText(reason: AiException.Reason) = when (reason) {
     AiException.Reason.COMPUTER_OFF -> R.string.error_computer_off
     AiException.Reason.NO_MODEL -> R.string.error_no_model
     AiException.Reason.NOT_ENOUGH_MEMORY -> R.string.error_memory
+    AiException.Reason.KEY_REFUSED -> R.string.error_key_refused
     AiException.Reason.OTHER -> R.string.error_other
 }
 

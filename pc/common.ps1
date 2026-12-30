@@ -9,6 +9,12 @@ $Local = "http://127.0.0.1:$Port"
 # Должно совпадать с CONTEXT_TOKENS в приложении, иначе модель загрузится второй раз.
 $ContextTokens = 16384
 
+# Доступ вне дома: программа и её данные (вход в Tailscale, ключ для телефона).
+$Gate = Join-Path $Root 'llb-gate.exe'
+$GateData = Join-Path $Root 'data\away'
+# Должен совпадать с homePort в gate/main.go и PAIR_PORT в приложении.
+$GatePort = 11435
+
 function Stop-WithMessage($text) {
     Write-Host ''
     Write-Host $text -ForegroundColor Red
@@ -71,26 +77,28 @@ function Start-Server {
     Stop-WithMessage "Ollama не запустилась. Подробности в файле $Root\data\server.log"
 }
 
-$RuleName = 'Learn Language Browser AI'
+# Разрешения брандмауэра: для модели и для программы, которая передаёт телефону ключ. Оба только для домашней сети.
+$ModelRule = @{ Name = 'Learn Language Browser AI'; Program = $Ollama; Port = $Port }
+$GateRule = @{ Name = 'Learn Language Browser away'; Program = $Gate; Port = $GatePort }
 
-function Test-PhoneAllowed {
-    return [bool](Get-NetFirewallRule -DisplayName $RuleName -ErrorAction SilentlyContinue)
+function Test-PhoneAllowed($rule = $ModelRule) {
+    return [bool](Get-NetFirewallRule -DisplayName $rule.Name -ErrorAction SilentlyContinue)
 }
 
-# Просит Windows пускать к модели устройства из домашней сети. Возвращает $true, если правило есть.
+# Просит Windows пускать к программе устройства из домашней сети. Возвращает $true, если правило есть.
 # Вызывать до Use-FoldersHere или после Restore-Folders: окно с запросом прав должно открываться с обычными настройками Windows.
-function Allow-Phone {
-    if (Test-PhoneAllowed) { return $true }
+function Allow-Phone($rule = $ModelRule) {
+    if (Test-PhoneAllowed $rule) { return $true }
     Write-Host 'Сейчас Windows спросит разрешение на изменение брандмауэра. Нажми «Да».'
     Write-Host 'Если окна не видно, посмотри на панель задач: там может мигать значок щита.'
     Write-Host 'Windows закрывает этот запрос сама примерно через две минуты.'
     $report = Join-Path $Root 'firewall-error.txt'
     Remove-Item $report -ErrorAction SilentlyContinue
-    $program = $Ollama.Replace("'", "''")
+    $program = $rule.Program.Replace("'", "''")
     $reportPath = $report.Replace("'", "''")
     # Адреса вне домашней сети правило не пропускает.
-    $command = "try { New-NetFirewallRule -DisplayName '$RuleName' -Direction Inbound -Action Allow -Protocol TCP " +
-        "-LocalPort $Port -RemoteAddress LocalSubnet -Program '$program' -ErrorAction Stop } " +
+    $command = "try { New-NetFirewallRule -DisplayName '$($rule.Name)' -Direction Inbound -Action Allow -Protocol TCP " +
+        "-LocalPort $($rule.Port) -RemoteAddress LocalSubnet -Program '$program' -ErrorAction Stop } " +
         "catch { `$_ | Out-String | Set-Content -Encoding UTF8 '$reportPath' }"
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
     $problem = $null
@@ -99,7 +107,7 @@ function Allow-Phone {
     } catch {
         $problem = $_.Exception.Message
     }
-    if (Test-PhoneAllowed) { return $true }
+    if (Test-PhoneAllowed $rule) { return $true }
     if (Test-Path $report) {
         $problem = (Get-Content -Raw -Encoding UTF8 $report).Trim()
         Remove-Item $report
@@ -111,11 +119,11 @@ function Allow-Phone {
 }
 
 # Человек мог отойти, и запрос Windows закрылся сам. Предлагает показать его снова.
-function Repeat-AllowPhone {
+function Repeat-AllowPhone($rule = $ModelRule) {
     while ($true) {
         Write-Host ''
         $answer = Read-Host 'Нажми Enter, чтобы показать запрос ещё раз. Чтобы закончить без него, напиши n и нажми Enter'
         if ($answer -eq 'n') { return $false }
-        if (Allow-Phone) { return $true }
+        if (Allow-Phone $rule) { return $true }
     }
 }

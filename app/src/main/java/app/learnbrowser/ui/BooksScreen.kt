@@ -66,7 +66,7 @@ fun BooksContent(
                     Text(listOf(book.info.author, stringResource(R.string.percent_read, read)).filter { it.isNotEmpty() }.joinToString(" · "))
                 },
                 trailingContent = { BarButton(R.drawable.ic_delete, R.string.delete) { onRemove(book) } },
-                modifier = Modifier.clickable(role = Role.Button) { onOpen(book) },
+                modifier = Modifier.animateItem().clickable(role = Role.Button) { onOpen(book) },
             )
         }
     }

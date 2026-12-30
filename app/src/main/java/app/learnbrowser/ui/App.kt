@@ -1,8 +1,17 @@
 package app.learnbrowser.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -19,6 +28,18 @@ private val Light = lightColorScheme(
 private val Dark = darkColorScheme(
     primary = Color(0xFFCDB0EA), secondaryContainer = Color(0xFF45345A), onSecondaryContainer = Color(0xFFEADDF7),
 )
+
+/** One pace for the whole app: quick, and slowing down towards the end. */
+internal object Motion {
+    fun <T> quick() = tween<T>(200, easing = FastOutSlowInEasing)
+    fun <T> fade() = tween<T>(110)
+}
+
+private val Screen.depth get() = when (this) {
+    Screen.ONBOARDING, Screen.BROWSER -> 0
+    Screen.REVIEW -> 2
+    else -> 1
+}
 
 @Composable
 fun AppTheme(content: @Composable () -> Unit) =
@@ -37,12 +58,29 @@ fun App(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: () -> Unit) 
         // The browser stays underneath the other screens so that the page keeps its place.
         BrowserScreen(model, linkToOpen, onLinkOpened)
         BackHandler(model.screen != Screen.BROWSER, model::leaveSection)
-        when (model.screen) {
-            Screen.SETTINGS -> SettingsScreen(model, onBack = model::leaveSection)
-            Screen.WORDS -> WordsScreen(model, onBack = model::leaveSection)
-            Screen.REVIEW -> ReviewScreen(model, onBack = model::leaveSection)
-            Screen.BOOKS -> BooksScreen(model, onBack = model::leaveSection)
-            else -> Unit
+        AnimatedContent(
+            model.screen, Modifier.fillMaxSize(),
+            transitionSpec = {
+                // Sections come from the right and leave the same way, over the page that does not move.
+                // They fade faster than they move, so that two texts are not mixed for long.
+                val open = slideInHorizontally(Motion.quick()) { it / 5 } + fadeIn(Motion.fade())
+                val close = slideOutHorizontally(Motion.quick()) { it / 5 } + fadeOut(Motion.fade())
+                if (targetState.depth > initialState.depth) {
+                    ContentTransform(open, fadeOut(Motion.fade()), targetContentZIndex = 1f, sizeTransform = null)
+                } else {
+                    ContentTransform(fadeIn(Motion.fade()), close, targetContentZIndex = -1f, sizeTransform = null)
+                }
+            },
+            label = "section",
+        ) { screen ->
+            when (screen) {
+                Screen.SETTINGS -> SettingsScreen(model, onBack = model::leaveSection)
+                Screen.WORDS -> WordsScreen(model, onBack = model::leaveSection)
+                Screen.REVIEW -> ReviewScreen(model, onBack = model::leaveSection)
+                Screen.BOOKS -> BooksScreen(model, onBack = model::leaveSection)
+                Screen.DOWNLOADS -> DownloadsScreen(model, onBack = model::leaveSection)
+                else -> Spacer(Modifier.fillMaxSize())
+            }
         }
     }
 }

@@ -14,8 +14,8 @@ android {
         minSdk = 26
         // 37 needs a separate permission for the local network, where the AI computer is.
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.5.1"
+        versionCode = 10
+        versionName = "0.6.0"
         // Real phones only; x86_64 is for the emulator.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
@@ -26,6 +26,8 @@ android {
     }
     packaging {
         resources.excludes += setOf("META-INF/{AL2.0,LGPL2.1,LICENSE*,NOTICE*,DEPENDENCIES,INDEX.LIST}", "META-INF/*.md")
+        // The natural voice is too slow for other phones; they keep the voice of the system.
+        jniLibs.excludes += setOf("lib/armeabi-v7a", "lib/x86", "lib/x86_64").map { "$it/libsherpa-onnx-jni.so" }
     }
     testOptions { unitTests.isIncludeAndroidResources = true }
 }
@@ -40,6 +42,8 @@ dependencies {
     implementation("com.google.mlkit:translate:17.0.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.11.0")
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
+    implementation("k2-fsa:sherpa-onnx-static-link-onnxruntime:2.0.4@aar")
+    implementation("org.apache.commons:commons-compress:1.28.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.18.1")

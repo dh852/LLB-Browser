@@ -34,5 +34,5 @@ interface AiService {
 }
 
 class AiException(val reason: Reason, cause: Throwable? = null) : Exception(reason.name, cause) {
-    enum class Reason { NOT_SET_UP, COMPUTER_OFF, NO_MODEL, NOT_ENOUGH_MEMORY, OTHER }
+    enum class Reason { NOT_SET_UP, COMPUTER_OFF, NO_MODEL, NOT_ENOUGH_MEMORY, KEY_REFUSED, OTHER }
 }

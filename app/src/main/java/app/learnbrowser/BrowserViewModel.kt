@@ -22,14 +22,21 @@ import app.learnbrowser.books.Book
 import app.learnbrowser.books.BookException
 import app.learnbrowser.books.BookPages
 import app.learnbrowser.books.BookStore
+import app.learnbrowser.data.Downloads
+import app.learnbrowser.data.FileOffer
 import app.learnbrowser.data.Language
 import app.learnbrowser.data.MlKitTranslator
+import app.learnbrowser.data.NaturalVoice
+import app.learnbrowser.data.PackState
 import app.learnbrowser.data.PhoneVoice
 import app.learnbrowser.data.QuickTranslator
 import app.learnbrowser.data.Recall
+import app.learnbrowser.data.SavedFile
 import app.learnbrowser.data.SavedWord
 import app.learnbrowser.data.Settings
+import app.learnbrowser.data.Speaker
 import app.learnbrowser.data.Voice
+import app.learnbrowser.data.VoicePack
 import app.learnbrowser.data.WordStatus
 import app.learnbrowser.data.WordStore
 import app.learnbrowser.web.LearningWord
@@ -39,12 +46,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
-enum class Screen { ONBOARDING, BROWSER, SETTINGS, WORDS, REVIEW, BOOKS }
+enum class Screen { ONBOARDING, BROWSER, SETTINGS, WORDS, REVIEW, BOOKS, DOWNLOADS }
 
 enum class ComputerSearch { IDLE, RUNNING, NOT_FOUND, NO_MODELS }
 
@@ -87,6 +95,8 @@ class BrowserViewModel(
     private val ai: AiService,
     private val computers: ComputerAiService?,
     private val voice: Voice = PhoneVoice(application),
+    private val voicePack: VoicePack = VoicePack(application),
+    private val downloads: Downloads = Downloads(application),
     val bookPages: BookPages = BookPages(application, BookStore(application)),
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val today: () -> Long = { LocalDate.now().toEpochDay() },
@@ -96,11 +106,16 @@ class BrowserViewModel(
 
     private constructor(application: Application, settings: Settings) : this(
         application, settings,
-        ComputerAiService(settings::computer, onMoved = { settings.computer = it }),
+        ComputerAiService(
+            settings::computer, onMoved = { settings.computer = it },
+            away = settings::away, onAway = { settings.away = it }, phoneId = settings::phoneId,
+        ),
+        VoicePack(application),
     )
 
-    private constructor(application: Application, settings: Settings, computers: ComputerAiService) : this(
+    private constructor(application: Application, settings: Settings, computers: ComputerAiService, pack: VoicePack) : this(
         application, settings, WordStore(application), MlKitTranslator(), ai = computers, computers = computers,
+        voice = NaturalVoice(application, settings, pack), voicePack = pack,
     )
 
     var screen by mutableStateOf(if (settings.target == null) Screen.ONBOARDING else Screen.BROWSER)
@@ -128,6 +143,17 @@ class BrowserViewModel(
 
     private var reviewFromWords = false
 
+    /** The file that the page offers, until the reader decides. */
+    var fileOffer by mutableStateOf<FileOffer?>(null)
+        private set
+    var files by mutableStateOf(emptyList<SavedFile>())
+        private set
+    var speaker by mutableStateOf(settings.speaker)
+        private set
+    var packState by mutableStateOf(voicePack.currentState())
+        private set
+    private var packJob: Job? = null
+
     /** How many words wait to be repeated today. */
     var dueCount by mutableIntStateOf(countDue())
         private set
@@ -150,10 +176,18 @@ class BrowserViewModel(
     private var explainJob: Job? = null
     private var chatJob: Job? = null
 
+    init {
+        // The download goes on without the app, but someone has to unpack it.
+        if (voicePack.isLoading) installVoice()
+    }
+
     val systemLanguage: Language get() = settings.native
     var translateOnTap by mutableStateOf(settings.translateOnTap)
         private set
     var computer by mutableStateOf(settings.computer)
+        private set
+    /** The computer can also be asked away from home. */
+    var worksAway by mutableStateOf(settings.away != null)
         private set
     var search by mutableStateOf(ComputerSearch.IDLE)
         private set
@@ -193,6 +227,7 @@ class BrowserViewModel(
             }
             if (found != null && models.isNotEmpty()) {
                 use(Computer(found.first, computer?.model?.takeIf { it in models } ?: models.first()))
+                pair(found.first)
             }
         }
     }
@@ -203,14 +238,28 @@ class BrowserViewModel(
         computer = settings.computer
         search = ComputerSearch.IDLE
         val address = computer?.address ?: return
-        viewModelScope.launch { models = computers?.models(address).orEmpty() }
+        worksAway = settings.away != null
+        viewModelScope.launch {
+            val found = computers?.models(address)
+            models = found.orEmpty()
+            if (found != null) pair(address)
+        }
+    }
+
+    private suspend fun pair(address: String) {
+        computers?.pair(address)
+        worksAway = settings.away != null
     }
 
     fun chooseModel(name: String) {
         computer?.let { use(it.copy(model = name)) }
     }
 
-    fun forgetComputer() = use(null)
+    fun forgetComputer() {
+        use(null)
+        settings.away = null
+        worksAway = false
+    }
 
     private fun use(value: Computer?) {
         settings.computer = value
@@ -235,6 +284,7 @@ class BrowserViewModel(
         )
         lookup = word
         popup = word.card
+        voice.prepare(found.text, pair.target)
         wordJob = viewModelScope.launch {
             // The offline translation appears at once; AI then replaces it with the exact meaning.
             launch {
@@ -248,6 +298,7 @@ class BrowserViewModel(
             if (computer != null) {
                 val exact = ignoringFailure { ai.translateWord(found.text, found.sentence, found.at, pair) }
                 word.dictionaryForm = exact?.dictionaryForm
+                if (exact != null && exact.dictionaryForm != found.text) voice.prepare(exact.dictionaryForm, pair.target)
                 word.change(pair.target) {
                     if (exact != null) {
                         it.copy(title = exact.dictionaryForm, translation = exact.translation, failed = false, refining = false)
@@ -326,6 +377,69 @@ class BrowserViewModel(
         words.remove(word.word, word.language)
         savedWords = savedWords - word
         wordsChanged()
+    }
+
+    fun offerFile(offer: FileOffer) {
+        fileOffer = offer
+    }
+
+    /** False when it is known beforehand that the file cannot be saved. */
+    fun decideOnFile(save: Boolean) {
+        val offer = fileOffer ?: return
+        fileOffer = null
+        if (save && offer.canBeSaved) downloads.start(offer)
+    }
+
+    fun openDownloads() {
+        refreshDownloads()
+        screen = Screen.DOWNLOADS
+    }
+
+    fun refreshDownloads() {
+        files = downloads.all()
+    }
+
+    /** Books open in the reader, other files in other apps. False when there is nothing to open the file with. */
+    fun openFile(file: SavedFile): Boolean {
+        if (!file.isBook) return downloads.open(file)
+        addBook(downloads.addressOf(file) ?: return false)
+        return true
+    }
+
+    fun removeFile(file: SavedFile) {
+        downloads.remove(file)
+        files = files - file
+    }
+
+    /** Null is the voice of the phone. */
+    fun chooseSpeaker(value: Speaker?) {
+        settings.speaker = value
+        speaker = value
+        voice.say(VOICE_SAMPLE, Language("en"))
+    }
+
+    fun installVoice() {
+        if (packJob?.isActive == true) return
+        packJob = viewModelScope.launch {
+            voicePack.install().collect { packState = it }
+            if (packState == PackState.Ready && speaker == null) {
+                settings.speaker = Speaker.HEART
+                speaker = Speaker.HEART
+            }
+        }
+    }
+
+    /** Stops the download or deletes the voice from the phone. */
+    fun removeVoice() {
+        val job = packJob
+        packJob = null
+        settings.speaker = null
+        speaker = null
+        viewModelScope.launch {
+            job?.cancelAndJoin()
+            withContext(io) { voicePack.remove() }
+            packState = voicePack.currentState()
+        }
     }
 
     fun say(text: String) {
@@ -502,5 +616,6 @@ class BrowserViewModel(
     private companion object {
         /** Words in one round of cards; more than this is tiring. */
         const val ROUND = 30
+        const val VOICE_SAMPLE = "Hello! This is how I read words."
     }
 }

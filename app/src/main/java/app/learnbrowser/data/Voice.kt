@@ -9,6 +9,9 @@ import java.util.Locale
 /** Reads words aloud. */
 interface Voice {
     fun say(text: String, language: Language)
+
+    /** The reader sees this text and may ask to say it. */
+    fun prepare(text: String, language: Language) = Unit
     fun close()
 }
 

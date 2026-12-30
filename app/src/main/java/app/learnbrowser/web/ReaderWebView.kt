@@ -32,6 +32,8 @@ import app.learnbrowser.R
 import app.learnbrowser.ai.PageContext
 import app.learnbrowser.books.BookPages
 import app.learnbrowser.books.Place
+import app.learnbrowser.data.Downloads
+import app.learnbrowser.data.FileOffer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -75,6 +77,9 @@ class ReaderWebView(context: Context, private val listener: Listener, private va
 
         /** The page does not open, or with null: it does now, or another one is being opened. */
         fun onLoadProblem(problem: LoadProblem?)
+
+        /** The page offers a file instead of something to show. */
+        fun onFile(offer: FileOffer) = Unit
 
         /** The page's process died, for example for lack of memory. This view is no longer usable. */
         fun onPageCrashed()
@@ -217,6 +222,12 @@ class ReaderWebView(context: Context, private val listener: Listener, private va
         }
         // Human checks such as Cloudflare's, common on fanfiction sites, do not pass without these.
         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+        setDownloadListener { url, userAgent, disposition, type, size ->
+            val page = this.url
+            // What was being opened is this file, so the page before it stays.
+            stop()
+            listener.onFile(Downloads.offer(url, disposition, type, size, userAgent, page))
+        }
         webViewClient = Client()
         webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView, newProgress: Int) {

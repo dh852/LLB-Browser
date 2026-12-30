@@ -72,9 +72,10 @@ fun SettingsScreen(model: BrowserViewModel, onBack: () -> Unit) = SubScreen(stri
         Text(stringResource(R.string.ai), style = MaterialTheme.typography.titleMedium)
         Text(stringResource(R.string.ai_note), style = MaterialTheme.typography.bodyMedium)
         ComputerSection(
-            model.computer, model.models, model.search,
+            model.computer, model.models, model.search, model.worksAway,
             model::findComputer, model::connectTo, model::chooseModel, model::forgetComputer,
         )
+        VoiceSection(model.speaker, model.packState, model::chooseSpeaker, model::installVoice, model::removeVoice)
     }
 }
 
@@ -83,6 +84,7 @@ fun ComputerSection(
     computer: Computer?,
     models: List<String>,
     search: ComputerSearch,
+    worksAway: Boolean,
     onFind: () -> Unit,
     onConnect: (String) -> Unit,
     onChooseModel: (String) -> Unit,
@@ -93,6 +95,10 @@ fun ComputerSection(
             Text(stringResource(R.string.computer_connected, computer.address), Modifier.weight(1f))
             TextButton(onForget) { Text(stringResource(R.string.forget_computer)) }
         }
+        Text(
+            stringResource(if (worksAway) R.string.works_away else R.string.works_at_home),
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Text(stringResource(R.string.ai_model), style = MaterialTheme.typography.titleMedium)
         // When the computer is off its list is not known; the chosen model still shows.
         models.ifEmpty { listOf(computer.model) }.forEach { name ->

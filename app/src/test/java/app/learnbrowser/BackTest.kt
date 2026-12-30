@@ -52,7 +52,7 @@ class BackTest {
     fun `back leaves a section of the menu, not the app`() {
         val activity = launch()
         val model = activity.model()
-        for (open in listOf(model::openSettings, model::openWords, model::openBooks, model::startReview)) {
+        for (open in listOf(model::openSettings, model::openWords, model::openBooks, model::openDownloads, model::startReview)) {
             open()
             idle()
             activity.pressBack()
@@ -101,7 +101,8 @@ class BackTest {
             override fun onIcon(icon: Bitmap) = Unit
             override fun onProgress(percent: Int) = Unit
             override fun onLoadProblem(problem: LoadProblem?) = Unit
-            override fun onPageCrashed() = Unit
+            override fun onFile(offer: app.learnbrowser.data.FileOffer) = Unit
+        override fun onPageCrashed() = Unit
         })
         assertFalse(web.canGoBack())
         web.open("https://a.com/")

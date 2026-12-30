@@ -29,4 +29,20 @@ if (-not (Test-PhoneAllowed)) {
     Write-Host 'Телефон может не подключиться: нет разрешения брандмауэра. Запусти allow-phone.bat.' -ForegroundColor Yellow
 }
 Write-Host "В приложении: Настройки, «Найти компьютер». Если не найдёт, введи адрес $address"
-Wait-Process -Id $server.Id
+
+# Доступ вне дома, если он настроен через away.bat. Без него ИИ работает в домашней сети.
+$gateProcess = $null
+if ((Test-Path $Gate) -and (Test-Path (Join-Path $GateData 'access.json'))) {
+    Write-Host ''
+    Write-Host 'Вне дома: подключаюсь к интернету...'
+    try {
+        $gateProcess = Start-Process -FilePath $Gate -ArgumentList 'run', "`"$GateData`"" -NoNewWindow -PassThru
+    } catch {
+        Write-Host "Доступ вне дома не запустился: $($_.Exception.Message)" -ForegroundColor Yellow
+    }
+}
+try {
+    Wait-Process -Id $server.Id
+} finally {
+    if ($gateProcess -and -not $gateProcess.HasExited) { Stop-Process -Id $gateProcess.Id -Force }
+}

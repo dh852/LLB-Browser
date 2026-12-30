@@ -15,6 +15,8 @@ import androidx.compose.runtime.setValue
 data class SavedTab(val url: String, val title: String)
 
 class BrowserTab(url: String = "", title: String = "") {
+    /** Tells the tabs apart in lists. */
+    val id = nextId++
     var url by mutableStateOf(url)
     var title by mutableStateOf(title)
     var icon by mutableStateOf<Bitmap?>(null)
@@ -34,6 +36,10 @@ class BrowserTab(url: String = "", title: String = "") {
     internal var history: Bundle? = null
     internal var crashes = 0
     internal var lastUsed = 0L
+
+    private companion object {
+        var nextId = 0
+    }
 }
 
 /** All open tabs. There is always at least one, and exactly one is on the screen. */
