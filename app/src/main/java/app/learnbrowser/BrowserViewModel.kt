@@ -40,6 +40,7 @@ import app.learnbrowser.data.Recall
 import app.learnbrowser.data.SamplePlayer
 import app.learnbrowser.data.SavedFile
 import app.learnbrowser.data.SavedWord
+import app.learnbrowser.data.LanguageFinder
 import app.learnbrowser.data.Settings
 import app.learnbrowser.data.Sites
 import app.learnbrowser.data.Suggestions
@@ -207,7 +208,8 @@ class BrowserViewModel(
     }
 
     /** Reads pages and books aloud. */
-    val aloud = AloudModel(application, viewModelScope, settings, aloudPack, computerVoice, worldVoice) { listOfNotNull(languages?.target, languages?.native) }
+    private val languageFinder = LanguageFinder()
+    val aloud = AloudModel(application, viewModelScope, settings, aloudPack, computerVoice, worldVoice, finder = languageFinder) { listOfNotNull(languages?.target, languages?.native) }
 
     val sites = Sites(application, settings, viewModelScope, io)
     val suggestions = Suggestions(settings, sites, io)
@@ -220,7 +222,7 @@ class BrowserViewModel(
 
     /** The translation of the page in this tab into the native language, or null before the languages are chosen. */
     fun translationOf(page: TranslatedPage, onProblem: (PageTranslation.Problem) -> Unit) = languages?.let { pair ->
-        PageTranslation(viewModelScope, page, pageTranslator, { listOf(pair.target, pair.native) }, pair.native, onProblem)
+        PageTranslation(viewModelScope, page, pageTranslator, { listOf(pair.target, pair.native) }, pair.native, languageFinder, onProblem)
     }
 
     private var lookup: Lookup? = null

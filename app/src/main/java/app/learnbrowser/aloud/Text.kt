@@ -5,7 +5,10 @@ import app.learnbrowser.data.Language
 /** The text of a page cut into pieces of a sentence or less. [ends] are the last pieces of paragraphs. */
 data class AloudText(val title: String, val pieces: List<String>, val ends: Set<Int>, val first: Int, val language: Language?)
 
-/** The letters show the language better than what a page says about itself; [page] and [likely] settle the rest. */
+/**
+ * The letters show the language better than what a page says about itself; [page] and [likely] settle the rest.
+ * [app.learnbrowser.data.LanguageFinder] knows the words too.
+ */
 fun languageOf(text: String, page: Language?, likely: List<Language>): Language {
     val cyrillic = text.count { it in '\u0400'..'\u04FF' }
     val latin = text.count { it.isLetter() && it < '\u0250' }
@@ -23,8 +26,8 @@ fun languageOf(text: String, page: Language?, likely: List<Language>): Language 
     }
 }
 
-private val CYRILLIC = setOf("ru", "uk", "be", "bg", "mk")
-private val OWN_LETTERS = setOf("ar", "bn", "el", "fa", "gu", "he", "hi", "ja", "ka", "kn", "ko", "mr", "ta", "te", "th", "ur", "zh")
+internal val CYRILLIC = setOf("ru", "uk", "be", "bg", "mk")
+internal val OWN_LETTERS = setOf("ar", "bn", "el", "fa", "gu", "he", "hi", "ja", "ka", "kn", "ko", "mr", "ta", "te", "th", "ur", "zh")
 
 /** When a word sounds: from [start] to [end] in the text, from [at] on, in samples. */
 data class WordMark(val start: Int, val end: Int, val at: Int)

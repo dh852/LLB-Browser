@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.learnbrowser.ai.ComputerVoice
 import app.learnbrowser.data.Language
+import app.learnbrowser.data.LanguageFinder
 import app.learnbrowser.data.PackState
 import app.learnbrowser.data.SamplePhrases
 import app.learnbrowser.data.SamplePlayer
@@ -52,6 +53,7 @@ class AloudModel(
     /** The other voice of the computer, for the languages of [SupertonicVoice]. */
     private val worldComputer: ComputerVoice?,
     val own: OwnVoices = OwnVoices(context),
+    private val finder: LanguageFinder = LanguageFinder(),
     private val likely: () -> List<Language>,
 ) {
     private val maker = Dispatchers.Default.limitedParallelism(1)
@@ -93,12 +95,13 @@ class AloudModel(
         scope.launch { reader.state.collect { state = it } }
     }
 
-    fun start(text: AloudText, page: AloudPage) {
+    suspend fun start(text: AloudText, page: AloudPage) {
+        val sample = text.pieces.drop(text.first).take(20).joinToString(" ")
+        val found = finder.find(sample, text.language, likely()).language
         stopSample()
         this.page?.hide()
         this.page = page
-        val sample = text.pieces.drop(text.first).take(20).joinToString(" ")
-        language = languageOf(sample, text.language, likely())
+        language = found
         held = false
         reserve = null
         reader.start(text.copy(language = language), speed)
@@ -271,7 +274,7 @@ class AloudModel(
 
     /** On the thread of [maker]. */
     private suspend fun make(text: String, textLanguage: Language?): Sound? = orNull {
-        val language = languageOf(text, textLanguage, likely())
+        val language = finder.find(text, textLanguage, likely(), around = listOf(language)).language
         var chosen = settings.aloudVoice(language)
         if (chosen >= Settings.OWN) {
             orNull { makeOwn(text, language, chosen - Settings.OWN) }?.let { return@orNull it }

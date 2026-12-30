@@ -2,6 +2,8 @@ package app.learnbrowser
 
 import app.learnbrowser.ai.LanguagePair
 import app.learnbrowser.data.Language
+import app.learnbrowser.data.LanguageFinder
+import app.learnbrowser.data.LanguageGuess
 import app.learnbrowser.data.QuickTranslator
 import app.learnbrowser.web.PageSample
 import app.learnbrowser.web.PageTexts
@@ -41,14 +43,15 @@ class PageTranslationTest {
         override fun putTexts(ids: String, texts: List<String?>) { put += texts }
         override fun showOriginal() { originals++ }
     }
+    private val prepared = mutableListOf<String>()
     private var pack = CompletableDeferred(Unit)
     private val translator = object : QuickTranslator {
-        override suspend fun prepare(languages: LanguagePair) = pack.await()
+        override suspend fun prepare(languages: LanguagePair) { prepared += languages.target.code; pack.await() }
         override suspend fun translate(text: String, languages: LanguagePair) = "${languages.target.code}>${languages.native.code} $text"
     }
 
     private fun TestScope.translation() = PageTranslation(
-        backgroundScope, page, translator, { listOf(Language("en"), Language("ru")) }, Language("ru"), { problems += it },
+        backgroundScope, page, translator, { listOf(Language("en"), Language("ru")) }, Language("ru"), LanguageFinder(::guess), { problems += it },
     )
 
     @Test
@@ -105,5 +108,28 @@ class PageTranslationTest {
         assertEquals(State.OFF, translation.state)
         assertEquals(1, originals)
         assertEquals(0, put.size)
+    }
+
+    /** Knows a few words, like the real one knows many. */
+    private suspend fun guess(text: String): List<LanguageGuess> {
+        val words = mapOf("es" to setOf("que", "su", "la", "sí"), "en" to setOf("the", "of", "is"), "fr" to setOf("les", "dans", "qui"))
+        val found = words.mapValues { (_, known) -> text.lowercase().split(Regex("\\P{L}+")).count { it in known } }.filterValues { it > 0 }
+        return found.map { (code, count) -> LanguageGuess(Language(code), count.toFloat() / found.values.sum()) }
+    }
+
+    @Test
+    fun everyPartIsTranslatedFromItsOwnLanguage() = runTest {
+        val story = "Katara mantuvo su sonrisa y abrazo a la mujer de su lado, que la miraba."
+        // The page says that it is English, and its menu is.
+        waiting += listOf("Community", story, "Sí lin", "Tenzin", "The rules of the site and the list of all the authors.", "Il est dans les bois qui bordent")
+        translation().start()
+        runCurrent()
+        assertEquals(
+            listOf("es>ru $story", "es>ru Sí lin", "es>ru Tenzin", "en>ru The rules of the site and the list of all the authors."),
+            put.single().filterNotNull().filter { "Community" !in it },
+        )
+        // A few French words are not worth a download.
+        assertEquals(listOf("en", "es"), prepared)
+        assertEquals(null, put.single().last())
     }
 }

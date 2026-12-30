@@ -27,16 +27,19 @@ object Languages {
         codes.map(::Language).sortedBy { it.displayName(inLocale).lowercase(inLocale) }
 
     /** The system language, or English if it is not supported. */
-    fun ofSystem(locale: Locale = Locale.getDefault()): Language {
+    fun ofSystem(locale: Locale = Locale.getDefault()): Language = ofTag(locale.language) ?: Language("en")
+
+    /** Null for a language that is not supported or is written in foreign letters, such as "ru-Latn". */
+    fun ofTag(tag: String): Language? {
         // Old Android versions still report the outdated codes "iw", "in" and "nb".
-        val code = when (val language = locale.language) {
+        val code = when (val language = tag) {
             "iw" -> "he"
             "in" -> "id"
             "nb", "nn" -> "no"
             "fil" -> "tl"
             else -> language
         }
-        return Language(if (code in codes) code else "en")
+        return if (code in codes) Language(code) else null
     }
 
     /** What to suggest learning: English, or Spanish for English speakers. */
