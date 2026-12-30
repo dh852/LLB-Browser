@@ -60,10 +60,6 @@ func setup(ctx context.Context, dir string) error {
 		conn.Close()
 		return errors.New("сначала закрой окно start-ai")
 	}
-	access, err := openAccess(filepath.Join(dir, "access.json"))
-	if err != nil {
-		return err
-	}
 	tunnel := newTunnel(dir)
 	defer tunnel.Close()
 	address, err := tunnel.Up(ctx, func(what, link string) {
@@ -73,6 +69,11 @@ func setup(ctx context.Context, dir string) error {
 		fmt.Println(link)
 		openBrowser(link, browserEnv)
 	})
+	if err != nil {
+		return err
+	}
+	// Только после входа: по этому файлу start-ai понимает, что доступ настроен.
+	access, err := openAccess(filepath.Join(dir, "access.json"))
 	if err != nil {
 		return err
 	}

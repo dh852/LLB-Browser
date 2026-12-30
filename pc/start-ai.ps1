@@ -21,7 +21,10 @@ try {
     Write-Host "Модель не загрузилась: $($_.Exception.Message)" -ForegroundColor Yellow
 }
 
+# Сначала настоящие Wi-Fi и кабель: у VPN на компьютере свой адрес, и телефон его не видит.
+$real = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | ForEach-Object { $_.ifIndex })
 $address = Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway } |
+    Sort-Object { $real -notcontains $_.InterfaceIndex } |
     ForEach-Object { $_.IPv4Address.IPAddress } | Select-Object -First 1
 Write-Host ''
 Write-Host 'ИИ работает. Не закрывай это окно, пока читаешь.' -ForegroundColor Green
