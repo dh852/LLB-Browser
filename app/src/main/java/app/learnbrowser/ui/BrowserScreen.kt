@@ -48,6 +48,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -185,18 +186,46 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
     /** A new tab grows out of the button that opened it. */
     var growing by remember { mutableStateOf<BrowserTab?>(null) }
     val growth = remember { Animatable(0f) }
-    val openNewTab = {
+    /** The one on the way is the closed tab, which goes back into the button. */
+    var isClosing by remember { mutableStateOf(false) }
+    val openNewTab = { isPrivate: Boolean ->
         model.closePopup()
         newAddress = null
-        // Next to a private tab comes another private one.
-        tabs.add(isPrivate = tab.isPrivate)
-        tabs.current
+        tabs.add(isPrivate = isPrivate)
     }
-    val openPrivateTab: () -> Unit = {
+    val canOpen = { isPrivate: Boolean ->
+        val can = !isPrivate || Incognito.isSupported
+        if (!can) Toast.makeText(context, R.string.private_unsupported, Toast.LENGTH_LONG).show()
+        can
+    }
+    val growNewTab = { isPrivate: Boolean ->
+        if (canOpen(isPrivate)) scope.launch {
+            growth.snapTo(0f)
+            isClosing = false
+            growing = openNewTab(isPrivate)
+            growth.animateTo(1f, Motion.quick())
+            growing = null
+        }
+        Unit
+    }
+    val closeTab: () -> Unit = {
         model.closePopup()
-        if (Incognito.isSupported) tabs.add(isPrivate = true)
-        else Toast.makeText(context, R.string.private_unsupported, Toast.LENGTH_LONG).show()
+        newAddress = null
+        scope.launch {
+            tabs.takePicture()
+            growth.snapTo(1f)
+            isClosing = true
+            growing = tab
+            tabs.close(tab)
+            // Opening the neighbour is heavy work; the movement starts after it.
+            withFrameNanos {}
+            withFrameNanos {}
+            growth.animateTo(0f, Motion.quick())
+            growing = null
+        }
     }
+    /** Which tabs the list of tabs shows. */
+    var privateShown by remember { mutableStateOf(false) }
     val sites = model.sites
     LaunchedEffect(web, sites.foreignCookies, sites.warnsOfDanger) { web.setPrivacy(sites.foreignCookies, sites.warnsOfDanger) }
     LaunchedEffect(model.pageToShow) {
@@ -217,7 +246,7 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
         }
     }
     val isHome = url.isEmpty()
-    StatusBarInk(tab.isPrivate)
+    StatusBarInk(if (tabsOpen) privateShown else tab.isPrivate)
     LaunchedEffect(web, model.translateOnTap, isReading, tab.isTranslated) {
         // A translated page is for reading and browsing: its words are not the ones being learned.
         web.translating = isReading || model.translateOnTap && !tab.isTranslated
@@ -282,8 +311,7 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                                     sites.addBookmark(url, tab.title, tab.icon, tab.bigIcon)
                                     Toast.makeText(context, R.string.bookmark_added, Toast.LENGTH_SHORT).show()
                                 }
-                            }.takeIf { !isHome && !BookPages.isBook(url) },
-                            onPrivateTab = openPrivateTab)
+                            }.takeIf { !isHome && !BookPages.isBook(url) })
                     } else {
                         AddressInput(typed, { newAddress = it }, Modifier.weight(1f)) { newAddress = null; web.open(it) }
                     }
@@ -364,19 +392,12 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                     BarButton(R.drawable.ic_chat, R.string.chat) { model.closePopup(); model.chatOpen = true }
                     Box(Modifier.onGloballyPositioned { tabsButton = it.boundsInRoot() }) {
                         TabsButton(
-                            tabs.all.size,
-                            onLongClick = {
-                                scope.launch {
-                                    growth.snapTo(0f)
-                                    growing = openNewTab()
-                                    growth.animateTo(1f, Motion.quick())
-                                    growing = null
-                                }
-                            },
+                            tabs.all.count { it.isPrivate == tab.isPrivate }, onCloseTab = closeTab, onNewTab = growNewTab,
                         ) {
                             model.closePopup()
                             newAddress = null
                             tabs.takePicture()
+                            privateShown = tab.isPrivate
                             tabsOpen = true
                         }
                     }
@@ -390,13 +411,15 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                 },
                 onForget = web::forgetSite, onClose = { siteFacts = null },
             )
-            growing?.let { MovingPage(it, pagePlace, fade = { meltingAt(growth.value) }) { lerp(Rect(tabsButton.center, 1f), pagePlace, growth.value) } }
+            growing?.let { MovingPage(it, pagePlace, fade = { if (isClosing) 1f else meltingAt(growth.value) }) { lerp(Rect(tabsButton.center, 1f), pagePlace, growth.value) } }
             if (tabsOpen) {
                 TabsScreen(
                     tabs.all, tab, pagePlace,
                     onOpen = tabs::show,
                     onClose = tabs::close,
+                    canAdd = canOpen,
                     onAdd = openNewTab,
+                    onKind = { privateShown = it },
                     onClosed = { tabsOpen = false },
                 )
             }
@@ -427,13 +450,13 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
 @Composable
 private fun BrowserMenu(
     model: BrowserViewModel, onContents: (() -> Unit)?, onRead: (() -> Unit)?, isTranslated: Boolean, onTranslate: (() -> Unit)?,
-    isBookmark: Boolean, onBookmark: (() -> Unit)?, onPrivateTab: () -> Unit,
+    isBookmark: Boolean, onBookmark: (() -> Unit)?,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton({ model.refreshDue(); open = true }) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.menu)) }
         DropdownMenu(open, { open = false }) {
-            MenuItems(model, onContents, onRead, isTranslated, onTranslate, isBookmark, onBookmark, onPrivateTab) { open = false }
+            MenuItems(model, onContents, onRead, isTranslated, onTranslate, isBookmark, onBookmark) { open = false }
         }
     }
 }
@@ -441,7 +464,7 @@ private fun BrowserMenu(
 @Composable
 internal fun MenuItems(
     model: BrowserViewModel, onContents: (() -> Unit)?, onRead: (() -> Unit)?, isTranslated: Boolean, onTranslate: (() -> Unit)?,
-    isBookmark: Boolean, onBookmark: (() -> Unit)?, onPrivateTab: () -> Unit, onClose: () -> Unit,
+    isBookmark: Boolean, onBookmark: (() -> Unit)?, onClose: () -> Unit,
 ) {
     @Composable
     fun Item(icon: Int, text: String, onClick: () -> Unit) = DropdownMenuItem(
@@ -465,7 +488,6 @@ internal fun MenuItems(
     }
     Item(R.drawable.ic_history, stringResource(R.string.history), model::openHistory)
     Item(R.drawable.ic_download, stringResource(R.string.downloads), model::openDownloads)
-    Item(R.drawable.ic_incognito, stringResource(R.string.new_private_tab), onPrivateTab)
     Item(R.drawable.ic_settings, stringResource(R.string.settings)) { model.openSettings() }
 }
 

@@ -51,7 +51,7 @@ class BrowserTab(url: String = "", title: String = "", val isPrivate: Boolean = 
     }
 }
 
-/** All open tabs. There is always at least one, and exactly one is on the screen. */
+/** All open tabs. There is always at least one that is not private, and exactly one is on the screen. */
 class Tabs(
     saved: List<SavedTab>,
     currentIndex: Int,
@@ -97,8 +97,11 @@ class Tabs(
         all.removeAt(index)
         retire(tab)
         if (tab.isPrivate && all.none { it.isPrivate }) Incognito.end()
-        if (all.isEmpty()) all += BrowserTab()
-        if (tab === current) show(all[index.coerceAtMost(all.lastIndex)]) else changed()
+        if (all.none { !it.isPrivate }) all += BrowserTab()
+        if (tab !== current) return changed()
+        // A neighbour of the same kind, and after the last private tab the one that was seen before.
+        val neighbour = all.drop(index).firstOrNull { it.isPrivate == tab.isPrivate } ?: all.take(index).lastOrNull { it.isPrivate == tab.isPrivate }
+        show(neighbour ?: all.maxBy { it.lastUsed })
     }
 
     /** The page's process died. After a second crash the page is not opened again by itself. */

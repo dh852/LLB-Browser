@@ -156,8 +156,8 @@
     <string name="home_name">Learn Language</string>
     <string name="home_motto">Browser</string>
     <string name="private_title">Режим инкогнито</string>
-    <string name="private_text">Страницы не попадут в историю, а куки и данные сайтов удалятся, когда вы закроете последнюю вкладку инкогнито. Сохранённые слова, закладки и загрузки останутся. Сайты и провайдер по-прежнему видят, что вы открываете.</string>
-    <string name="new_private_tab">Вкладка инкогнито</string>
+    <string name="private_text">Страницы не попадут в историю, а куки и данные сайтов удалятся, когда вы закроете последнюю вкладку инкогнито или браузер. Сохранённые слова, закладки и загрузки останутся. Сайты и провайдер по-прежнему видят, что вы открываете.</string>
+    <string name="new_private_tab">Новая вкладка инкогнито</string>
     <string name="private_tab">Вкладка инкогнито</string>
     <string name="private_unsupported">Для режима инкогнито обновите «Android System WebView» в Google Play.</string>
     <string name="add">Добавить</string>
@@ -315,4 +315,7 @@
     <string name="own_broken">Набор не заработал. Возможно, файл скачался не полностью.</string>
     <string name="interface_language">Язык интерфейса</string>
     <string name="interface_system">Как в системе</string>
+    <string name="private_tabs">Вкладки инкогнито</string>
+    <string name="usual_tabs">Обычные вкладки</string>
+    <string name="no_private_tabs">Вкладок инкогнито нет</string>
 </resources>

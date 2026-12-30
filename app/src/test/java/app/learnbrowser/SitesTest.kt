@@ -123,4 +123,23 @@ class SitesTest {
         assertEquals(listOf(""), settings.tabs.map { it.url })
         assertEquals(0, settings.currentTab)
     }
+
+    @Test
+    fun `closing keeps to the tabs of the same kind`() {
+        val tabs = Tabs(
+            listOf(SavedTab("https://a.com/", "A"), SavedTab("https://b.com/", "B")), 0,
+            { ReaderWebView(app, object : ReaderWebView.Listener by SilentListener {}) }, settings::saveTabs,
+        )
+        val first = tabs.add(isPrivate = true)
+        val usual = tabs.add()
+        val second = tabs.add(isPrivate = true)
+        tabs.show(tabs.all.first())
+        tabs.show(second)
+        tabs.close(second)
+        assertEquals(first, tabs.current)
+        // After the last private tab comes the usual one that was open before, not the one beside it.
+        tabs.close(first)
+        assertEquals("A", tabs.current.title)
+        assertEquals(listOf("A", usual.title, "B"), tabs.all.map { it.title })
+    }
 }

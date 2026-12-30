@@ -157,7 +157,7 @@
     <string name="home_name">Learn Language</string>
     <string name="home_motto">Browser</string>
     <string name="private_title">Incognito mode</string>
-    <string name="private_text">Pages do not get into the history, and cookies and site data are deleted when you close the last incognito tab. Saved words, bookmarks and downloads stay. Sites and your provider still see what you open.</string>
+    <string name="private_text">Pages do not get into the history, and cookies and site data are deleted when you close the last incognito tab or the browser. Saved words, bookmarks and downloads stay. Sites and your provider still see what you open.</string>
     <string name="new_private_tab">New incognito tab</string>
     <string name="private_tab">Incognito tab</string>
     <string name="private_unsupported">For the incognito mode, update “Android System WebView” in Google Play.</string>
@@ -314,4 +314,7 @@
     <string name="own_broken">The set did not work. The file may be incomplete.</string>
     <string name="interface_language">Interface language</string>
     <string name="interface_system">Same as the system</string>
+    <string name="private_tabs">Incognito tabs</string>
+    <string name="usual_tabs">Usual tabs</string>
+    <string name="no_private_tabs">No incognito tabs</string>
 </resources>
