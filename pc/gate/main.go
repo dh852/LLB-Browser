@@ -155,7 +155,7 @@ type quiet struct{}
 
 func (quiet) Write(p []byte) (int, error) { return len(p), nil }
 
-// Все файлы программы остаются в dir, а не на диске C. Возвращает прежние настройки: они нужны браузеру.
+// Все файлы программы остаются в dir. Возвращает прежние настройки: они нужны браузеру.
 func keepFilesIn(dir string) ([]string, error) {
 	before := os.Environ()
 	for name, sub := range map[string]string{

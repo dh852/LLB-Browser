@@ -21,15 +21,8 @@ function Stop-WithMessage($text) {
     exit 1
 }
 
-function Assert-NotSystemDrive {
-    if ($Root.StartsWith($env:SystemDrive, [StringComparison]::OrdinalIgnoreCase)) {
-        Stop-WithMessage "Папка лежит на диске $env:SystemDrive. Перенесите её на диск D, например в D:\AI, и запустите снова."
-    }
-}
-
 function Use-FoldersHere {
-    Assert-NotSystemDrive
-    # Только для этого окна: ключи, кэш и временные файлы тоже остаются здесь, а не на диске C.
+    # Только для этого окна: ключи, кэш и временные файлы тоже остаются здесь, чтобы всё удалялось вместе с папкой.
     $folders = @{
         OLLAMA_MODELS = 'models'
         USERPROFILE   = 'data'

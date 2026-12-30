@@ -1,6 +1,5 @@
 ﻿# Настраивает доступ к ИИ вне дома. Запускается один раз, а потом только чтобы добавить ещё один телефон.
 . (Join-Path $PSScriptRoot 'common.ps1')
-Assert-NotSystemDrive
 if (-not (Test-Path $Ollama)) { Stop-WithMessage 'Сначала запустите install.bat.' }
 if (-not (Test-Path $Gate)) {
     Stop-WithMessage "Рядом нет файла llb-gate.exe. Распакуйте архив ещё раз. Если файл снова пропал, его убрал антивирус."
