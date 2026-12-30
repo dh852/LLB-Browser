@@ -104,19 +104,19 @@ func run(ctx context.Context, dir string) error {
 	if err != nil {
 		return err
 	}
+	journal, closeJournal, err := openJournal(dir)
+	if err != nil {
+		return err
+	}
+	defer closeJournal()
 	home := &homeDoor{access: access}
 	homeListener, err := net.Listen("tcp", ":"+homePort)
 	if err != nil {
 		return err
 	}
 	failed := make(chan error, 2)
-	go func() { failed <- newServer(home).Serve(homeListener) }()
+	go func() { failed <- newServer(home, journal).Serve(homeListener) }()
 
-	journal, closeJournal, err := openJournal(dir)
-	if err != nil {
-		return err
-	}
-	defer closeJournal()
 	tunnel := newTunnel(dir, journal.Printf)
 	defer tunnel.Close()
 	address, err := tunnel.Up(ctx, func(string, string) {
@@ -129,7 +129,7 @@ func run(ctx context.Context, dir string) error {
 	if err != nil {
 		return err
 	}
-	go func() { failed <- newServer(internetDoor(access, target)).Serve(listener) }()
+	go func() { failed <- newServer(internetDoor(access, target), journal).Serve(listener) }()
 	home.SetAddress(address)
 	go newCheck(address, tunnel.Certificate, journal).Run(ctx)
 
@@ -141,13 +141,13 @@ func run(ctx context.Context, dir string) error {
 	}
 }
 
-func newServer(handler http.Handler) *http.Server {
+func newServer(handler http.Handler, journal *log.Logger) *http.Server {
 	return &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 15 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		MaxHeaderBytes:    16 << 10,
-		ErrorLog:          log.New(quiet{}, "", 0), // Чужие попытки подключиться не должны засорять окно.
+		ErrorLog:          journal, // Чужие попытки подключиться не должны засорять окно.
 	}
 }
 
