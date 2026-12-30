@@ -300,7 +300,13 @@ class ReaderWebView(
     val cookieCount get() = SiteData.cookieCount(Incognito.cookies(this), pageAddress())
 
     /** Deletes what this site keeps on the phone and opens the page anew. */
-    fun forgetSite() = SiteData.forget(Incognito.cookies(this), Incognito.storage(this), pageAddress()) { reload() }
+    fun forgetSite() {
+        val address = pageAddress()
+        // Older versions of the system forget this part only when the page itself does.
+        evaluateJavascript("try { localStorage.clear(); sessionStorage.clear() } catch (e) {}") {
+            SiteData.forget(Incognito.cookies(this), Incognito.storage(this), address) { reload() }
+        }
+    }
 
     /** Opens an address that comes from outside the current page, in its mobile version if it has one. */
     fun open(url: String) = loadUrl(mobileVersion(url))
