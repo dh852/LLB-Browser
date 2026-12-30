@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.MediaPlayer
 import android.util.Log
 import android.util.LruCache
 import com.k2fsa.sherpa.onnx.OfflineTts
@@ -158,6 +159,21 @@ class NaturalVoice(
     private companion object {
         const val PREPARE_AFTER_MS = 400L
         const val REST_AFTER_MS = 3 * 60_000L
+    }
+}
+
+/** Plays the recordings of the speakers that come with the app. */
+class SamplePlayer(private val context: Context) {
+    private var player: MediaPlayer? = null
+
+    fun play(speaker: Speaker) {
+        stop()
+        player = MediaPlayer.create(context, speaker.sample)?.apply { start() }
+    }
+
+    fun stop() {
+        player?.release()
+        player = null
     }
 }
 

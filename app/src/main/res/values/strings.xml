@@ -124,7 +124,8 @@
     <string name="voice_unpacking">Unpacking: %1$d%%. Keep the app open, it takes a couple of minutes.</string>
     <string name="voice_failed">It did not work. Check the internet connection and try again.</string>
     <string name="voice_no_space">Not enough space: about 850 MB is needed during installation.</string>
-    <string name="voice_choose">Tap a voice to choose and hear it. The first time it takes a few seconds to start.</string>
+    <string name="voice_choose">Tap a voice to hear and choose it.</string>
+    <string name="voice_try">Tap a voice to hear a sample. The chosen one starts working after the download, which has all four.</string>
     <string name="voice_woman">female</string>
     <string name="voice_man">male</string>
     <string name="voice_phone">Voice of the phone</string>

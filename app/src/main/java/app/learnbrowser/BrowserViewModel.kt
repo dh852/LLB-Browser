@@ -31,6 +31,7 @@ import app.learnbrowser.data.PackState
 import app.learnbrowser.data.PhoneVoice
 import app.learnbrowser.data.QuickTranslator
 import app.learnbrowser.data.Recall
+import app.learnbrowser.data.SamplePlayer
 import app.learnbrowser.data.SavedFile
 import app.learnbrowser.data.SavedWord
 import app.learnbrowser.data.Settings
@@ -411,11 +412,18 @@ class BrowserViewModel(
         files = files - file
     }
 
-    /** Null is the voice of the phone. */
+    private val samples = SamplePlayer(application)
+
+    /** Null is the voice of the phone. Others are heard at once from their samples, even before the download. */
     fun chooseSpeaker(value: Speaker?) {
         settings.speaker = value
         speaker = value
-        voice.say(VOICE_SAMPLE, Language("en"))
+        if (value != null) {
+            samples.play(value)
+        } else {
+            samples.stop()
+            voice.say(VOICE_SAMPLE, Language("en"))
+        }
     }
 
     fun installVoice() {
@@ -609,6 +617,7 @@ class BrowserViewModel(
     }
 
     override fun onCleared() {
+        samples.stop()
         voice.close()
         words.close()
     }

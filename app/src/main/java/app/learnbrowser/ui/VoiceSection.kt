@@ -1,10 +1,12 @@
 package app.learnbrowser.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -13,6 +15,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -32,19 +35,22 @@ fun VoiceSection(
     // Nothing to choose from on such a phone.
     if (pack == PackState.Unsupported) return
     Text(stringResource(R.string.voice), style = MaterialTheme.typography.titleMedium)
-    when (pack) {
-        PackState.Ready -> {
-            Text(stringResource(R.string.voice_choose), style = MaterialTheme.typography.bodyMedium)
-            Speaker.entries.forEach {
-                Choice("${it.title}, ${stringResource(if (it.isWoman) R.string.voice_woman else R.string.voice_man)}", speaker == it) { onChoose(it) }
-            }
-            Choice(stringResource(R.string.voice_phone), speaker == null) { onChoose(null) }
-            TextButton(onRemove) { Text(stringResource(R.string.voice_remove)) }
+    val isReady = pack == PackState.Ready
+    if (!isReady) Text(stringResource(R.string.voice_offer), style = MaterialTheme.typography.bodyMedium)
+    Text(stringResource(if (isReady) R.string.voice_choose else R.string.voice_try), style = MaterialTheme.typography.bodyMedium)
+    // The samples are a part of the app, so all speakers can be heard and chosen before the download.
+    val chosen = if (isReady) speaker else speaker ?: Speaker.HEART
+    Column {
+        Speaker.entries.forEach {
+            Choice("${it.title}, ${stringResource(if (it.isWoman) R.string.voice_woman else R.string.voice_man)}", chosen == it) { onChoose(it) }
         }
+        if (isReady) Choice(stringResource(R.string.voice_phone), chosen == null) { onChoose(null) }
+    }
+    when (pack) {
+        PackState.Ready -> TextButton(onRemove) { Text(stringResource(R.string.voice_remove)) }
         is PackState.Loading -> Progress(stringResource(R.string.voice_loading, pack.percent), pack.percent, onRemove)
         is PackState.Unpacking -> Progress(stringResource(R.string.voice_unpacking, pack.percent), pack.percent, null)
         else -> {
-            Text(stringResource(R.string.voice_offer), style = MaterialTheme.typography.bodyMedium)
             if (pack is PackState.Failed) {
                 Text(
                     stringResource(if (pack.noSpace) R.string.voice_no_space else R.string.voice_failed),
@@ -60,7 +66,8 @@ fun VoiceSection(
 private fun Choice(text: String, selected: Boolean, onClick: () -> Unit) =
     Row(Modifier.fillMaxWidth().clickable(role = Role.RadioButton, onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
         RadioButton(selected, onClick = null, Modifier.padding(12.dp))
-        Text(text)
+        Text(text, Modifier.weight(1f))
+        Icon(painterResource(R.drawable.ic_speaker), null, Modifier.padding(12.dp), MaterialTheme.colorScheme.primary)
     }
 
 @Composable

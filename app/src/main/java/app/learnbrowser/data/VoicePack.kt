@@ -3,8 +3,10 @@ package app.learnbrowser.data
 import android.app.DownloadManager
 import android.content.Context
 import android.os.Build
+import androidx.annotation.RawRes
 import androidx.core.content.edit
 import androidx.core.net.toUri
+import app.learnbrowser.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -20,9 +22,15 @@ import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 
-/** The speakers of the voice pack that suit American English. [id] is their number inside the pack. */
-enum class Speaker(val id: Int, val title: String, val isWoman: Boolean) {
-    HEART(3, "Heart", true), BELLA(2, "Bella", true), MICHAEL(16, "Michael", false), FENRIR(14, "Fenrir", false),
+/**
+ * The speakers of the voice pack that suit American English. [id] is their number inside the pack,
+ * [sample] is a recording that can be heard without the pack.
+ */
+enum class Speaker(val id: Int, val title: String, val isWoman: Boolean, @RawRes val sample: Int) {
+    HEART(3, "Heart", true, R.raw.voice_heart),
+    BELLA(2, "Bella", true, R.raw.voice_bella),
+    MICHAEL(16, "Michael", false, R.raw.voice_michael),
+    FENRIR(14, "Fenrir", false, R.raw.voice_fenrir),
 }
 
 sealed interface PackState {
@@ -66,7 +74,7 @@ class VoicePack(private val context: Context) {
             if ((context.getExternalFilesDir(null)?.usableSpace ?: 0) < NEEDED_SPACE) return@flow emit(PackState.Failed(noSpace = true))
             archive.delete()
             downloadId = manager.enqueue(
-                DownloadManager.Request(ADDRESS.toUri()).setTitle(context.getString(app.learnbrowser.R.string.voice_download))
+                DownloadManager.Request(ADDRESS.toUri()).setTitle(context.getString(R.string.voice_download))
                     .setDescription(Downloads.OWN_PART)
                     .setDestinationInExternalFilesDir(context, null, archive.name),
             )

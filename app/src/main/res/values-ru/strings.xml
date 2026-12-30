@@ -123,7 +123,8 @@
     <string name="voice_unpacking">Распаковывается: %1$d%%. Не закрывай приложение, это займёт пару минут.</string>
     <string name="voice_failed">Не получилось. Проверь интернет и попробуй ещё раз.</string>
     <string name="voice_no_space">Не хватает места: на время установки нужно около 850 МБ.</string>
-    <string name="voice_choose">Нажми на голос, чтобы выбрать его и послушать. Первый раз он запускается несколько секунд.</string>
+    <string name="voice_choose">Нажми на голос, чтобы послушать и выбрать его.</string>
+    <string name="voice_try">Нажми на голос, чтобы послушать образец. Выбранный голос заработает после скачивания, в пакете сразу все четыре.</string>
     <string name="voice_woman">женский</string>
     <string name="voice_man">мужской</string>
     <string name="voice_phone">Голос телефона</string>
