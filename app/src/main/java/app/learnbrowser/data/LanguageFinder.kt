@@ -32,10 +32,12 @@ class LanguageFinder(private val guess: suspend (String) -> List<LanguageGuess> 
         }
         val guesses = if (letters == 0) emptyList() else guesses(text).filter { fits(it.language) }.sortedByDescending { it.confidence }
         val best = guesses.firstOrNull()
-        if (best != null && (letters >= LONG && best.confidence >= 0.5f || letters >= MIDDLE && best.confidence >= 0.9f)) return FoundLanguage(best.language, true)
+        // Letters that few languages have, such as Japanese ones, say enough in a short text too.
+        val isEnough = letters >= LONG || best != null && best.language.code in OWN_LETTERS
+        if (best != null && (isEnough && best.confidence >= 0.5f || letters >= MIDDLE && best.confidence >= 0.9f)) return FoundLanguage(best.language, true)
         val near = (around + listOfNotNull(page) + likely).filter(::fits)
         val language = guesses.firstOrNull { it.language in near && it.confidence >= 0.1f }?.language
-            ?: around.firstOrNull(::fits) ?: languageOf(text, page, likely)
+            ?: around.firstOrNull(::fits) ?: best?.takeIf { letters >= SHORT && it.confidence >= 0.5f }?.language ?: languageOf(text, page, likely)
         return FoundLanguage(language, false)
     }
 
@@ -51,6 +53,7 @@ class LanguageFinder(private val guess: suspend (String) -> List<LanguageGuess> 
     private companion object {
         const val LONG = 40
         const val MIDDLE = 20
+        const val SHORT = 12
     }
 }
 
