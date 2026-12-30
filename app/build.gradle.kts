@@ -19,6 +19,8 @@ android {
         // Real phones only; x86_64 is for the emulator.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
+    // The system compiles only apps that are not for debugging, and without that they are several times slower.
+    buildTypes { debug { isDebuggable = false } }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

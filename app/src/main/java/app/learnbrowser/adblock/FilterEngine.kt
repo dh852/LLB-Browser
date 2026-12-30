@@ -115,6 +115,9 @@ class FilterEngine private constructor(builder: Builder) {
         val types: Int, val isThird: Boolean?, private val domains: List<String>, private val notDomains: List<String>,
         val isImportant: Boolean, val list: Int,
     ) {
+        /** The same rule that carries its host itself. */
+        fun on(host: String) = NetRule("$host^", Anchor.HOST, false, null, types, isThird, domains, notDomains, isImportant, list)
+
         fun fits(request: Request): Boolean {
             if (types and request.types == 0) return false
             if (isThird != null && isThird != request.isThird) return false
@@ -218,6 +221,7 @@ class FilterEngine private constructor(builder: Builder) {
 
     class Builder {
         internal val hosts = HashMap<String, NetRule>()
+        private val wholeHosts = HashMap<Int, NetRule>()
         internal val blocks = mutableListOf<NetRule>()
         internal val exceptions = mutableListOf<NetRule>()
         internal val simple = HashSet<String>()
@@ -246,6 +250,10 @@ class FilterEngine private constructor(builder: Builder) {
 
         private fun addHide(sites: String, selector: String) {
             if (!isPlain(selector)) return
+            if (sites.isEmpty()) {
+                if (isSimple(selector)) simple += selector else generic += selector
+                return
+            }
             val (except, only) = sites.split(',').filter { it.isNotEmpty() }.partition { it[0] == '~' }
             if (only.isNotEmpty()) {
                 val hide = Hide(selector, except.map { it.drop(1) })
@@ -253,7 +261,7 @@ class FilterEngine private constructor(builder: Builder) {
                 return
             }
             for (site in except) shown.getOrPut(site.drop(1)) { HashSet() } += selector
-            if (SIMPLE.matches(selector)) simple += selector else generic += selector
+            if (isSimple(selector)) simple += selector else generic += selector
         }
 
         private fun addShow(sites: String, selector: String) {
@@ -262,6 +270,11 @@ class FilterEngine private constructor(builder: Builder) {
         }
 
         private fun addNet(line: String, number: Int) {
+            if (line.startsWith("||") && line.endsWith("^")) {
+                // Half of all lines are like this.
+                val host = line.substring(2)
+                if (isHost(host)) return addHost(host.dropLast(1), wholeHosts.getOrPut(number) { NetRule("", Anchor.HOST, false, null, Load.ANY, null, emptyList(), emptyList(), false, number) })
+            }
             val isException = line.startsWith("@@")
             var pattern = if (isException) line.substring(2) else line
             var types = 0
@@ -314,7 +327,7 @@ class FilterEngine private constructor(builder: Builder) {
             val rule = NetRule(pattern, anchor, isEnd, regex, types, isThird, domains, notDomains, isImportant, number)
             if (isException) {
                 exceptions += rule
-            } else if (anchor == Anchor.HOST && !isEnd && domains.isEmpty() && notDomains.isEmpty() && HOST.matches(pattern)) {
+            } else if (anchor == Anchor.HOST && !isEnd && domains.isEmpty() && notDomains.isEmpty() && isHost(pattern)) {
                 addHost(pattern.dropLast(1), rule)
             } else {
                 blocks += rule
@@ -328,12 +341,25 @@ class FilterEngine private constructor(builder: Builder) {
                 // The wider of two rules about one host is enough.
                 (old.isThird == null || old.isThird == rule.isThird) && old.types and rule.types == rule.types -> Unit
                 (rule.isThird == null || old.isThird == rule.isThird) && old.types and rule.types == old.types -> hosts[host] = rule
-                else -> blocks += rule
+                else -> blocks += if (rule.types == Load.ANY && rule.isThird == null) hosts.put(host, rule)!!.let { it.on(host) } else rule.on(host)
             }
         }
 
         private fun isPlain(selector: String) = selector.isNotEmpty() && selector[0] != '+' && selector[0] != '^' &&
-            '{' !in selector && NOT_CSS.none { it in selector }
+            '{' !in selector && (':' !in selector || NOT_CSS.none { it in selector })
+
+        /** Regular expressions are slow on phones, and there are a hundred thousand lines to look at. */
+        private fun isSimple(selector: String): Boolean {
+            if (selector.length < 2 || selector[0] != '.' && selector[0] != '#') return false
+            for (i in 1 until selector.length) selector[i].let { if (!(it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '_' || it == '-')) return false }
+            return true
+        }
+
+        private fun isHost(pattern: String): Boolean {
+            if (pattern.length < 2 || pattern[pattern.length - 1] != '^') return false
+            for (i in 0 until pattern.length - 1) pattern[i].let { if (!(it in 'a'..'z' || it in '0'..'9' || it == '.' || it == '-')) return false }
+            return true
+        }
     }
 
     companion object {
@@ -349,8 +375,6 @@ class FilterEngine private constructor(builder: Builder) {
             ":has-text(", ":contains(", ":matches-", ":upward(", ":xpath(", ":-abp-", ":remove(", ":style(", ":nth-ancestor(", ":watch-attr(",
             ":min-text-length(", ":others(", ":if(", ":if-not(", ":remove-", ":shadow(",
         )
-        private val SIMPLE = Regex("[.#][A-Za-z0-9_-]+")
-        private val HOST = Regex("""[a-z0-9.-]+\^""")
         /** Words of nearly every address. */
         private val COMMON = setOf("http", "https", "www", "com", "net", "org", "js", "html", "php", "ru")
 

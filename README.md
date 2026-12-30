@@ -31,6 +31,8 @@
 | `app/src/main/assets/guide/` | Инструкция по подключению ИИ, которая открывается из настроек. Её собирает `tools/build-guide.py` |
 | `.../data/Sites.kt`, `SiteStore.kt` | История, закладки, значки сайтов и их разрешения |
 | `.../web/Incognito.kt` | Инкогнито: у таких вкладок отдельный профиль WebView, он удаляется. На старых версиях WebView режим недоступен |
+| `.../adblock/` | Блокировка рекламы и трекеров по спискам EasyList, EasyPrivacy и RU AdList. Списки скачивает само приложение и обновляет раз в четыре дня. `assets/ads.js` скрывает места рекламы на странице |
+| `.../web/Windows.kt` | Всплывающие окна и ссылки в другие приложения: что остановить и что открыть |
 | `.../data/Downloads.kt` | Загрузки через системный менеджер |
 | `.../data/Progress.kt` | Когда повторять слово |
 | `.../web/ReaderWebView.kt` | Страница. Приложение вызывает `reader.js`, а страница вызвать приложение не может |
@@ -78,7 +80,7 @@ cd pc/gate && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflag
 ```
 ./gradlew assembleDebug        # APK в app/build/outputs/apk/debug
 ./gradlew testDebugUnitTest    # тесты приложения
-cd web-tests && npm ci && npm test   # тесты reader.js в Chrome
+cd web-tests && npm ci && npm test   # тесты reader.js и ads.js в Chrome
 cd pc/gate && go test ./...          # тесты программы для компьютера
 ```
 

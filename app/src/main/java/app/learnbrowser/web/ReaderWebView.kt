@@ -359,21 +359,25 @@ class ReaderWebView(
         val page = pageAddress()
         val turn = ++hiding
         if (showsBook || !ads.hides(page)) return
-        evaluateJavascript(adsScript, null)
-        callAds("hide(${JSONArray(ads.hidden(page))})")
+        var isStarted = false
         var wait = FIRST_LOOK_MS
         fun look() {
             if (turn != hiding) return
-            if (isWatched) {
-                evaluateJavascript("window.__ads ? __ads.names() : []") { answer ->
-                    val names = runCatching { JSONArray(answer) }.getOrNull() ?: return@evaluateJavascript
-                    if (turn != hiding || names.length() == 0) return@evaluateJavascript
-                    val found = ads.hidden(page, List(names.length(), names::getString))
-                    if (found.isNotEmpty()) callAds("hide(${JSONArray(found)})")
-                }
-            }
             timer.postDelayed(::look, wait)
             wait = (wait * 2).coerceAtMost(LAST_LOOK_MS)
+            // Right after the start the lists may not be read yet.
+            if (!isWatched || !ads.isBuilt) return
+            if (!isStarted) {
+                isStarted = true
+                evaluateJavascript(adsScript, null)
+                callAds("hide(${JSONArray(ads.hidden(page))})")
+            }
+            evaluateJavascript("window.__ads ? __ads.names() : []") { answer ->
+                val names = runCatching { JSONArray(answer) }.getOrNull() ?: return@evaluateJavascript
+                if (turn != hiding || names.length() == 0) return@evaluateJavascript
+                val found = ads.hidden(page, List(names.length(), names::getString))
+                if (found.isNotEmpty()) callAds("hide(${JSONArray(found)})")
+            }
         }
         look()
     }

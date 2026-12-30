@@ -564,7 +564,7 @@ private class TabListener(
     override fun onPageChanged(page: PageState) {
         if (page.url != tab.url && tab === tabs().current) model.closePopup()
         if (displayAddress(page.url).first != displayAddress(tab.url).first) {
-            tab.stopped = null
+            if (page.url.startsWith("http")) tab.stopped = null
             tab.icon = null
             tab.bigIcon = null
         }

@@ -2,6 +2,7 @@ package app.learnbrowser
 
 import android.app.Application
 import android.os.Looper
+import android.webkit.WebResourceRequest
 import androidx.core.net.toUri
 import androidx.test.core.app.ApplicationProvider
 import app.learnbrowser.adblock.AdBlocker
@@ -9,6 +10,8 @@ import app.learnbrowser.adblock.Counted
 import app.learnbrowser.adblock.FilterList
 import app.learnbrowser.data.SiteAccess
 import app.learnbrowser.web.AppLink
+import app.learnbrowser.web.ReaderWebView
+import app.learnbrowser.web.Stopped
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -128,5 +131,35 @@ class AdBlockerTest {
         assertEquals("com.maps", started.`package`)
         assertNull(started.component)
         assertEquals("https://a.com/", AppLink.of("intent://a.com/#Intent;scheme=https;end".toUri())!!.page)
+    }
+
+    private class Request(private val address: String, private val isTapped: Boolean) : WebResourceRequest {
+        override fun getUrl() = address.toUri()
+        override fun isForMainFrame() = true
+        override fun isRedirect() = false
+        override fun hasGesture() = isTapped
+        override fun getMethod() = "GET"
+        override fun getRequestHeaders() = emptyMap<String, String>()
+    }
+
+    @Test
+    fun `apps open only when the reader wants it`() {
+        val stopped = mutableListOf<Stopped>()
+        val ads = blocker()
+        val web = ReaderWebView(app, object : ReaderWebView.Listener by SilentListener {
+            override fun onStopped(what: Stopped) { stopped += what }
+        }, ads = ads)
+        fun follow(url: String, isTapped: Boolean = true) = assertTrue(shadowOf(web).webViewClient.shouldOverrideUrlLoading(web, Request(url, isTapped)))
+        follow("tg://resolve?domain=x", isTapped = false)
+        assertTrue(stopped.isEmpty())
+        follow("tg://resolve?domain=x")
+        assertTrue(stopped.single() is Stopped.App)
+        assertNull(shadowOf(app).nextStartedActivity)
+        follow("tel:123")
+        assertEquals("tel", shadowOf(app).nextStartedActivity.data!!.scheme)
+        ads.stopApps(false)
+        follow("tg://resolve?domain=x")
+        assertEquals("tg", shadowOf(app).nextStartedActivity.data!!.scheme)
+        assertEquals(1, stopped.size)
     }
 }

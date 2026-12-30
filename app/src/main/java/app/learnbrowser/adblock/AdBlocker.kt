@@ -1,6 +1,7 @@
 package app.learnbrowser.adblock
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
@@ -86,7 +87,7 @@ class AdBlocker(
     private var work: Job? = null
 
     /** Until this call nothing is loaded. */
-    fun start() = renew(isForced = false)
+    fun start() = renew(isForced = false, isSame = true)
 
     fun turn(on: Boolean) {
         isOn = on
@@ -110,8 +111,8 @@ class AdBlocker(
         renew(isForced = false)
     }
 
-    /** Loads what is missing or old, or with [isForced] everything, and starts to use it. */
-    fun renew(isForced: Boolean) {
+    /** Loads what is missing or old, or with [isForced] everything, and starts to use it. With [isSame] the choice has not changed. */
+    fun renew(isForced: Boolean, isSame: Boolean = false) {
         work?.cancel()
         isLoading = false
         if (!isOn) {
@@ -122,7 +123,7 @@ class AdBlocker(
         val wanted = lists
         work = scope.launch {
             // What is there already works while the rest comes.
-            build(wanted)
+            if (!isSame || engine == null) build(wanted)
             val time = now()
             val old = wanted.filter { isForced || !fileOf(it).exists() || time - fileOf(it).lastModified() > MAX_AGE_MS }
             hasFailed = false
@@ -144,6 +145,7 @@ class AdBlocker(
 
     private suspend fun build(wanted: Set<FilterList>) {
         engine = withContext(queue) {
+            val start = SystemClock.elapsedRealtime()
             val builder = FilterEngine.Builder()
             for (list in wanted) {
                 try {
@@ -152,7 +154,7 @@ class AdBlocker(
                     Log.w("AdBlocker", e)
                 }
             }
-            builder.build()
+            builder.build().also { Log.i("AdBlocker", "${it.size} rules in ${SystemClock.elapsedRealtime() - start} ms") }
         }
         isReady.countDown()
     }
@@ -186,6 +188,8 @@ class AdBlocker(
     }
 
     fun allows(page: String, what: SiteAccess): Boolean = rule(SiteStore.hostOf(page), what)
+
+    val isBuilt get() = engine != null
 
     /** The places of ads on this page are hidden too. */
     fun hides(page: String) = isOn && page.startsWith("http") && !allows(page, SiteAccess.ADS)
