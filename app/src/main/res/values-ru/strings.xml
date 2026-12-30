@@ -138,4 +138,8 @@
     <string name="computer_needs_wifi">Телефон сейчас не в Wi-Fi. Первый раз компьютер можно найти только дома: подключите телефон к тому же Wi-Fi, что и компьютер, и попробуйте снова.</string>
     <string name="computer_internet_address">Этот адрес вводить не нужно: приложение получит его само. Подключите телефон к домашнему Wi-Fi и нажмите «Найти компьютер».</string>
     <string name="mode_hint">Сначала выключите Translate Mode</string>
+    <string name="voice_speed_check">Проверить скорость голоса</string>
+    <string name="voice_speed_running">Измеряю, это займёт около минуты. Не закрывайте приложение.</string>
+    <string name="voice_speed_result">Ядра: %1$d. На 10 секунд речи уходит %2$.1f с.</string>
+    <string name="voice_speed_failed">Не получилось измерить. Попробуйте ещё раз.</string>
 </resources>

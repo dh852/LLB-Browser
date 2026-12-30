@@ -11,6 +11,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -24,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import app.learnbrowser.R
 import app.learnbrowser.data.PackState
 import app.learnbrowser.data.Speaker
+import app.learnbrowser.data.VoiceSpeed
 
 /** The choice of who reads English words. Meant for a column with gaps. */
 @Composable
@@ -34,6 +36,7 @@ fun VoiceSection(
     onListen: (Speaker?) -> Unit,
     onInstall: () -> Unit,
     onRemove: () -> Unit,
+    speedCheck: @Composable () -> Unit = {},
 ) {
     // Nothing to choose from on such a phone.
     if (pack == PackState.Unsupported) return
@@ -50,7 +53,10 @@ fun VoiceSection(
         }
     }
     when (pack) {
-        PackState.Ready -> TextButton(onRemove) { Text(stringResource(R.string.voice_remove)) }
+        PackState.Ready -> {
+            speedCheck()
+            TextButton(onRemove) { Text(stringResource(R.string.voice_remove)) }
+        }
         is PackState.Loading -> Progress(stringResource(R.string.voice_loading, pack.percent), pack.percent, onRemove)
         is PackState.Unpacking -> Progress(stringResource(R.string.voice_unpacking, pack.percent), pack.percent, null)
         else -> {
@@ -62,6 +68,19 @@ fun VoiceSection(
             }
             Button(onInstall) { Text(stringResource(R.string.voice_install)) }
         }
+    }
+}
+
+/** Whether this phone is quick enough to read long texts with the natural voice. */
+@Composable
+fun VoiceSpeedCheck(speed: List<VoiceSpeed>?, running: Boolean, onCheck: () -> Unit) {
+    OutlinedButton(onCheck, enabled = !running) { Text(stringResource(R.string.voice_speed_check)) }
+    if (running) {
+        Text(stringResource(R.string.voice_speed_running), style = MaterialTheme.typography.bodyMedium)
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+    } else if (speed != null) {
+        if (speed.isEmpty()) Text(stringResource(R.string.voice_speed_failed), color = MaterialTheme.colorScheme.error)
+        speed.forEach { Text(stringResource(R.string.voice_speed_result, it.threads, it.seconds), style = MaterialTheme.typography.titleMedium) }
     }
 }
 

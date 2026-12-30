@@ -139,4 +139,8 @@
     <string name="computer_needs_wifi">The phone is not on Wi-Fi now. The first time the computer can be found only at home: connect the phone to the same Wi-Fi as the computer and try again.</string>
     <string name="computer_internet_address">You do not need to type this address, the app gets it by itself. Connect the phone to your home Wi-Fi and tap “Find the computer”.</string>
     <string name="mode_hint">Turn off Translate Mode first</string>
+    <string name="voice_speed_check">Check the speed of the voice</string>
+    <string name="voice_speed_running">Measuring, this takes about a minute. Do not close the app.</string>
+    <string name="voice_speed_result">Cores: %1$d. Ten seconds of speech take %2$.1f s.</string>
+    <string name="voice_speed_failed">It did not work. Try again.</string>
 </resources>

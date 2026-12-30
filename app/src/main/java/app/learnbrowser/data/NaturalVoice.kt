@@ -35,7 +35,7 @@ interface Speaking {
 }
 
 /** Kokoro through sherpa-onnx. Takes a few seconds to start and about 400 MB of memory. */
-class KokoroSpeaking(context: Context, folder: File) : Speaking {
+class KokoroSpeaking(context: Context, folder: File, threads: Int = defaultThreads()) : Speaking {
     private val forms = File(folder, "lexicon-forms.txt")
     private val lexicon = File(folder, VoicePack.LEXICON)
     private val words: Set<String>
@@ -51,7 +51,6 @@ class KokoroSpeaking(context: Context, folder: File) : Speaking {
             model = File(folder, VoicePack.MODEL).path, voices = File(folder, VoicePack.VOICES).path,
             tokens = File(folder, VoicePack.TOKENS).path, lexicon = "${lexicon.path},${forms.path}",
         )
-        val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4)
         engine = OfflineTts(config = OfflineTtsConfig(model = OfflineTtsModelConfig(kokoro = kokoro, numThreads = threads)))
     }
 
@@ -80,6 +79,10 @@ class KokoroSpeaking(context: Context, folder: File) : Speaking {
 
     private fun wordsOf(file: File): Set<String> =
         file.useLines { lines -> lines.mapTo(HashSet(300_000)) { it.substringBefore(' ').lowercase() } }
+
+    companion object {
+        fun defaultThreads() = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4)
+    }
 }
 
 /**

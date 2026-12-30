@@ -26,6 +26,7 @@ import app.learnbrowser.books.BookPages
 import app.learnbrowser.books.BookStore
 import app.learnbrowser.data.Downloads
 import app.learnbrowser.data.FileOffer
+import app.learnbrowser.data.KokoroSpeaking
 import app.learnbrowser.data.Language
 import app.learnbrowser.data.MlKitTranslator
 import app.learnbrowser.data.NaturalVoice
@@ -40,11 +41,14 @@ import app.learnbrowser.data.Settings
 import app.learnbrowser.data.Speaker
 import app.learnbrowser.data.Voice
 import app.learnbrowser.data.VoicePack
+import app.learnbrowser.data.VoiceSpeed
 import app.learnbrowser.data.WordStatus
 import app.learnbrowser.data.WordStore
+import app.learnbrowser.data.measureVoice
 import app.learnbrowser.web.LearningWord
 import app.learnbrowser.web.PageText
 import app.learnbrowser.web.SavedTab
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -449,6 +453,31 @@ class BrowserViewModel(
     }
 
     private val samples = SamplePlayer(application)
+
+    /** Null until it is asked for; empty when it did not work. */
+    var voiceSpeed by mutableStateOf<List<VoiceSpeed>?>(null)
+        private set
+    var measuringVoice by mutableStateOf(false)
+        private set
+
+    fun checkVoiceSpeed() {
+        if (measuringVoice || !voicePack.isReady) return
+        measuringVoice = true
+        viewModelScope.launch {
+            voiceSpeed = withContext(Dispatchers.Default) {
+                try {
+                    measureVoice(speaker ?: Speaker.HEART, { KokoroSpeaking(getApplication(), voicePack.folder, it) })
+                } catch (_: IOException) {
+                    emptyList()
+                } catch (_: RuntimeException) {
+                    emptyList()
+                } catch (_: LinkageError) {
+                    emptyList()
+                }
+            }
+            measuringVoice = false
+        }
+    }
 
     /** Null is the voice of the phone. */
     fun chooseSpeaker(value: Speaker?) {
