@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.learnbrowser.data.InterfaceLanguage
+import app.learnbrowser.files.Folder
 import app.learnbrowser.ui.App
 import app.learnbrowser.ui.AppTheme
 
@@ -47,10 +48,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun open(intent: Intent) {
+        if (intent.action == OPEN_DOWNLOADS) return model.openDownloads(intent.getStringExtra(FOLDER)?.let(Folder::parse) ?: Folder.MAIN)
         val file = intent.data?.takeIf { it.scheme == "content" }
         if (file != null) model.addBook(file) else linkToOpen = linkFrom(intent)
     }
 
     private fun linkFrom(intent: Intent): String? =
         intent.dataString?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+
+    companion object {
+        /** From the notifications of downloads. */
+        const val OPEN_DOWNLOADS = "app.learnbrowser.OPEN_DOWNLOADS"
+        const val FOLDER = "folder"
+    }
 }

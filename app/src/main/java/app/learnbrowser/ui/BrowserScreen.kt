@@ -494,7 +494,7 @@ internal fun MenuItems(
     Item(R.drawable.ic_book, stringResource(R.string.books), model::openBooks)
     if (onBookmark != null) Item(R.drawable.ic_star_border, stringResource(R.string.add_bookmark), onBookmark)
     Item(R.drawable.ic_history, stringResource(R.string.history), model::openHistory)
-    Item(R.drawable.ic_download, stringResource(R.string.downloads), model::openDownloads)
+    Item(R.drawable.ic_download, stringResource(R.string.downloads)) { model.openDownloads() }
     Item(R.drawable.ic_settings, stringResource(R.string.settings)) { model.openSettings() }
 }
 

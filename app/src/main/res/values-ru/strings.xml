@@ -398,4 +398,9 @@
     <string name="file_not_saved">Не удалось сохранить файл. Возможно, на телефоне мало места.</string>
     <string name="name">Имя</string>
     <string name="place">Расположение</string>
+    <string name="downloads_going">Скачивание файлов</string>
+    <string name="downloads_ended">Скачанные файлы</string>
+    <string name="files_going">Скачивается файлов: %1$d</string>
+    <string name="file_done">Файл скачан</string>
+    <string name="private_file">Приватный файл</string>
 </resources>

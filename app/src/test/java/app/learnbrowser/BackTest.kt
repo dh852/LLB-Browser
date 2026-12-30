@@ -67,7 +67,7 @@ class BackTest {
     fun `back leaves a section of the menu, not the app`() {
         val activity = launch()
         val model = activity.model()
-        for (open in listOf({ model.openSettings() }, model::openHistory, model::openWords, model::openBooks, model::openDownloads, model::startReview)) {
+        for (open in listOf({ model.openSettings() }, model::openHistory, model::openWords, model::openBooks, { model.openDownloads() }, model::startReview)) {
             open()
             idle()
             activity.pressBack()

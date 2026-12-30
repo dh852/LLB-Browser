@@ -480,8 +480,8 @@ class BrowserViewModel(
         if (folder != null && offer.canBeSaved) files.save(offer.copy(name = name), folder)
     }
 
-    fun openDownloads() {
-        files.open()
+    fun openDownloads(folder: Folder = Folder.MAIN) {
+        files.open(folder)
         screen = Screen.DOWNLOADS
     }
 

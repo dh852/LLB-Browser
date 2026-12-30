@@ -395,4 +395,9 @@
     <string name="file_not_saved">The file could not be saved. The phone may be short of space.</string>
     <string name="name">Name</string>
     <string name="place">Location</string>
+    <string name="downloads_going">Downloads in progress</string>
+    <string name="downloads_ended">Finished downloads</string>
+    <string name="files_going">Files downloading: %1$d</string>
+    <string name="file_done">Downloaded</string>
+    <string name="private_file">Private file</string>
 </resources>

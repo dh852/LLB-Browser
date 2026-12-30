@@ -31,6 +31,7 @@ class FilesModel(
     enum class Notice { SAVED, NOT_SAVED, NOT_MOVED, NOT_DELETED, NAME_TAKEN, NOT_OPENED, APP_ELSEWHERE }
 
     private val store = FileStore(application)
+    private val loader = Loader.of(application)
     private val lock = PrivateLock(application)
     private val prefs = application.getSharedPreferences("files", Context.MODE_PRIVATE)
 
@@ -43,8 +44,11 @@ class FilesModel(
     /** Null until the folder has been read. */
     var entries by mutableStateOf<List<Entry>?>(null)
         private set
-    var loading by mutableStateOf(emptyList<SavedFile>())
-        private set
+    private var oldLoads by mutableStateOf(emptyList<SavedFile>())
+    private var loads by mutableStateOf(emptyList<Load>())
+
+    /** Files on their way. */
+    val loading get() = loads.map { SavedFile(it.id, it.name, it.state, it.done, it.size, it.type) } + oldLoads
     var deviceTile by mutableStateOf<Entry?>(null)
         private set
     var sorting by mutableStateOf(Sorting.entries.firstOrNull { it.name == prefs.getString("sorting", null) } ?: Sorting.DATE)
@@ -103,7 +107,7 @@ class FilesModel(
 
     fun save(offer: FileOffer, to: Folder) {
         if (to != targetFor(offer)) lastTarget = to
-        if (offer.ready == null) return store.downloads.start(offer, to)
+        if (offer.ready == null) return loader.start(offer, to)
         scope.launch {
             turn.withLock {
                 val isSaved = withContext(io) { store.add(offer.ready, offer.name, to) }
@@ -112,8 +116,14 @@ class FilesModel(
         }
     }
 
-    fun open() {
-        folder = Folder.MAIN
+    init {
+        loader.resume()
+        scope.launch { loader.loads.collect { loads = it } }
+        scope.launch { loader.ended.collect { refresh() } }
+    }
+
+    fun open(at: Folder = Folder.MAIN) {
+        folder = at
         entries = null
         search = null
         chosen = null
@@ -158,7 +168,7 @@ class FilesModel(
         }
         // Meanwhile the reader may have gone to another folder, and what is private must not stay on the screen.
         if (at != folder || text != search || order != sorting || canSeePrivate != isUnlocked) return
-        loading = found.loading
+        oldLoads = found.loading
         entries = found.entries
         deviceTile = found.device
         chosen = chosen?.let { keys -> keys intersect found.entries.mapTo(HashSet()) { it.key } }
@@ -267,8 +277,13 @@ class FilesModel(
     suspend fun foldersIn(parent: Folder) = withContext(io) { Sorting.NAME.sort(store.list(parent).filter { it.isFolder }) }
 
     fun stop(file: SavedFile) {
+        if (!file.isOld) return loader.stop(file.id)
         store.downloads.remove(file.id)
-        loading = loading - file
+        oldLoads = oldLoads - file
+    }
+
+    fun retry(file: SavedFile) {
+        if (!file.isOld) loader.retry(file.id)
     }
 
     /** Books open in the reader, other files in other apps. */

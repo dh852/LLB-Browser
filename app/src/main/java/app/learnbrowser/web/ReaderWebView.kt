@@ -274,7 +274,7 @@ class ReaderWebView(
             val page = this.url
             // What was being opened is this file, so the page before it stays.
             stop()
-            listener.onFile(Downloads.offer(url, disposition, type, size, userAgent, page))
+            listener.onFile(Downloads.offer(url, disposition, type, size, userAgent, page, if (isPrivate) Incognito.cookies(this).getCookie(url) else null))
         }
         setOnLongClickListener { holdPicture() }
         webViewClient = Client()

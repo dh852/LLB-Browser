@@ -53,22 +53,23 @@ class FileStore(private val context: Context, val downloads: Downloads = Downloa
 
     fun cleanUp() = listOf(main, trash, private).forEach { it.cleanUp() }
 
-    /** Takes over what the system has finished loading. Until then the file belongs to the system. */
+    /** Takes over what the system has loaded for older versions of the app into a place that nobody sees. */
     fun collect() {
         for (saved in downloads.all()) {
             if (saved.state != SavedFile.State.DONE) continue
             val file = File(saved.path ?: continue)
             if (!file.startsWith(home)) continue
             if (file.exists()) {
-                val target = downloads.targetOf(saved.id)?.takeUnless { it.area == Area.DEVICE && deviceNeedsPermission } ?: Folder.MAIN
-                try {
-                    shelf(target.area).put(file, target.path, Entry.cleanName(saved.name) ?: file.name)
-                } catch (_: IOException) {
-                    continue
-                }
+                if (!receive(file, Entry.cleanName(saved.name) ?: file.name, Folder.MAIN)) continue
             }
             downloads.remove(saved.id)
         }
+    }
+
+    /** Puts a fresh file into its place. The folder may be gone meanwhile and is then made again. */
+    fun receive(file: File, name: String, to: Folder) = attempt {
+        val place = to.takeUnless { it.area == Area.DEVICE && deviceNeedsPermission } ?: Folder.MAIN
+        shelf(place.area).put(file, place.path, name)
     }
 
     /** Puts a copy of a file of the app among the saved ones. */
@@ -77,7 +78,7 @@ class FileStore(private val context: Context, val downloads: Downloads = Downloa
         val copy = File(File(home, "adding").apply { mkdirs() }, System.nanoTime().toString())
         try {
             file.copyTo(copy)
-            shelf(to.area).put(copy, to.path, name)
+            if (!receive(copy, name, to)) throw IOException("no place")
         } finally {
             copy.delete()
         }

@@ -85,7 +85,7 @@ fun DownloadsScreen(model: BrowserViewModel, onBack: () -> Unit) {
     LaunchedEffect(Unit) {
         while (true) {
             files.refresh()
-            delay(if (files.loading.isEmpty()) 5000 else 1000)
+            delay(5000)
         }
     }
     DisposableEffect(Unit) { onDispose(files::close) }
@@ -321,7 +321,7 @@ private fun Entries(
         horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (isHome) {
-            items(files.loading, key = { "load ${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { LoadingRow(it, { files.stop(it) }, Modifier.animateItem()) }
+            items(files.loading, key = { "load ${it.isOld} ${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { LoadingRow(it, { files.stop(it) }, { files.retry(it) }, Modifier.animateItem()) }
             if (chosen == null) {
                 item(key = "device") {
                     FileTile(
@@ -433,7 +433,7 @@ private fun PinGate(files: FilesModel, onForgotten: () -> Unit) {
 }
 
 @Composable
-private fun LoadingRow(file: SavedFile, onStop: () -> Unit, modifier: Modifier) = ListItem(
+private fun LoadingRow(file: SavedFile, onStop: () -> Unit, onRetry: () -> Unit, modifier: Modifier) = ListItem(
     headlineContent = { Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
     leadingContent = {
         Icon(painterResource(if (Entry.isBook(file.name, file.type)) R.drawable.ic_book else R.drawable.ic_file), null, tint = MaterialTheme.colorScheme.primary)
@@ -447,7 +447,12 @@ private fun LoadingRow(file: SavedFile, onStop: () -> Unit, modifier: Modifier) 
             }
         }
     },
-    trailingContent = { BarButton(R.drawable.ic_close, R.string.cancel, onClick = onStop) },
+    trailingContent = {
+        Row {
+            if (file.state == SavedFile.State.FAILED && !file.isOld) BarButton(R.drawable.ic_reload, R.string.retry, onClick = onRetry)
+            BarButton(R.drawable.ic_close, R.string.cancel, onClick = onStop)
+        }
+    },
     modifier = modifier,
 )
 

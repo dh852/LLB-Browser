@@ -1,7 +1,12 @@
 package app.learnbrowser.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.text.format.Formatter
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -51,6 +56,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import app.learnbrowser.R
 import app.learnbrowser.data.FileOffer
 import app.learnbrowser.files.Area
@@ -250,9 +256,18 @@ internal fun FileOfferForm(offer: FileOffer, files: FilesModel, onDecide: (Folde
     val context = LocalContext.current
     var name by remember(offer) { mutableStateOf(offer.name) }
     val start = remember(offer) { files.targetFor(offer) }
-    PlaceForm(files, R.string.save_file, start, R.string.save, emptyList(), onClose = {}, onDone = { folder ->
+    var place by remember { mutableStateOf(start) }
+    fun save() {
         if (offer.ready == null) Toast.makeText(context, R.string.file_started, Toast.LENGTH_LONG).show()
-        onDecide(folder, Entry.fileName(name, offer.name))
+        onDecide(place, Entry.fileName(name, offer.name))
+    }
+    // Without it the file is loaded all the same, only silently.
+    val mayTell = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { save() }
+    PlaceForm(files, R.string.save_file, start, R.string.save, emptyList(), onClose = {}, onDone = { folder ->
+        place = folder
+        val isAllowed = Build.VERSION.SDK_INT < 33 || offer.ready != null ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (isAllowed) save() else mayTell.launch(Manifest.permission.POST_NOTIFICATIONS)
     }) {
         OutlinedTextField(
             name, { name = it }, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), label = { Text(stringResource(R.string.name)) }, singleLine = true,

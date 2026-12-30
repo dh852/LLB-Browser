@@ -3,13 +3,8 @@ package app.learnbrowser.data
 import android.app.DownloadManager
 import android.content.Context
 import android.net.Uri
-import android.os.Build
-import android.os.Environment
-import android.webkit.CookieManager
 import android.webkit.MimeTypeMap
-import androidx.core.content.edit
 import androidx.core.net.toUri
-import app.learnbrowser.files.Folder
 import java.io.File
 
 /** A file that a page offers to save. */
@@ -17,49 +12,25 @@ data class FileOffer(
     val url: String, val name: String, val size: Long, val type: String, val userAgent: String, val page: String?,
     /** The file when it has been loaded already. */
     val ready: File? = null,
+    /** Set in private tabs, whose cookies are not among the common ones. */
+    val cookies: String? = null,
 ) {
     /** Files that a page makes by itself have no address to load them from. */
     val canBeSaved get() = ready != null || url.startsWith("https://") || url.startsWith("http://")
 }
 
-/** A line in the system's list of downloads. [path] is known when the file is there. */
+/** A file on its way, or a line in the system's list of downloads. [path] is known when the file is there. */
 data class SavedFile(
     val id: Long, val name: String, val state: State, val done: Long, val size: Long, val type: String, val path: String? = null, val time: Long = 0,
+    /** Loaded by the system, as all files were before 0.14.0. */
+    val isOld: Boolean = false,
 ) {
     enum class State { RUNNING, WAITING, DONE, FAILED }
 }
 
-/**
- * Loads files from pages. The system does it, so that it goes on when the app is closed.
- * Then [app.learnbrowser.files.FileStore] puts them where the reader wanted them.
- */
+/** The system's list of files that this app has asked it to load. New ones are loaded by [app.learnbrowser.files.Loader]. */
 class Downloads(private val context: Context) {
     private val manager get() = context.getSystemService(DownloadManager::class.java)
-
-    private val targets = context.getSharedPreferences("download_targets", Context.MODE_PRIVATE)
-
-    /** Where the reader wants the file, or null when nothing was said about it. */
-    fun targetOf(id: Long): Folder? = targets.getString("$id", null)?.let(Folder::parse)
-
-    fun start(offer: FileOffer, folder: Folder) {
-        val request = DownloadManager.Request(offer.url.toUri())
-            .setTitle(offer.name)
-            .setDescription("")
-            .setMimeType(offer.type)
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .addRequestHeader("User-Agent", offer.userAgent)
-        CookieManager.getInstance().getCookie(offer.url)?.let { request.addRequestHeader("Cookie", it) }
-        offer.page?.let { request.addRequestHeader("Referer", it) }
-        // Before Android 10 the system does not load straight into the common folder without a permission.
-        val isDirect = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && (folder == Folder.DEVICE || context.getExternalFilesDir(null) == null)
-        if (isDirect) {
-            request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, offer.name)
-        } else {
-            request.setDestinationInExternalFilesDir(context, INCOMING, offer.name)
-        }
-        val id = manager.enqueue(request)
-        if (!isDirect) targets.edit { putString("$id", folder.toString()) }
-    }
 
     /** Newest first. Knows only about files saved by this app. */
     fun all(): List<SavedFile> = manager.query(DownloadManager.Query())?.use { rows ->
@@ -83,6 +54,7 @@ class Downloads(private val context: Context) {
                         rows.getString(column(DownloadManager.COLUMN_MEDIA_TYPE)).orEmpty(),
                         rows.getString(column(DownloadManager.COLUMN_LOCAL_URI))?.toUri()?.takeIf { it.scheme == "file" }?.path,
                         rows.getColumnIndex(DownloadManager.COLUMN_LAST_MODIFIED_TIMESTAMP).let { if (it < 0) 0 else rows.getLong(it) },
+                        isOld = true,
                     ),
                 )
             }
@@ -92,7 +64,6 @@ class Downloads(private val context: Context) {
     /** Also stops a file that is still being loaded, and deletes one that is still in its place. */
     fun remove(id: Long) {
         manager.remove(id)
-        targets.edit { remove("$id") }
     }
 
     fun addressOf(id: Long): Uri? = manager.getUriForDownloadedFile(id)
@@ -100,15 +71,14 @@ class Downloads(private val context: Context) {
     companion object {
         /** Marks what the app loads for itself. */
         const val OWN_PART = "app-part"
-        private const val INCOMING = "incoming"
 
-        fun offer(url: String, disposition: String?, type: String?, size: Long, userAgent: String, page: String?): FileOffer {
+        fun offer(url: String, disposition: String?, type: String?, size: Long, userAgent: String, page: String?, cookies: String? = null): FileOffer {
             val clean = type.orEmpty().substringBefore(';').trim().lowercase()
             val name = fileName(url, disposition, clean)
             val known = clean.takeUnless { it.isEmpty() || it == "application/octet-stream" }
                 ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
                 ?: if (name.endsWith(".epub", ignoreCase = true)) "application/epub+zip" else "application/octet-stream"
-            return FileOffer(url, name, size, known, userAgent, page)
+            return FileOffer(url, name, size, known, userAgent, page, cookies = cookies)
         }
 
         /** The system's own guess turns "book.epub" into "book.bin" on phones that do not know this type. */
