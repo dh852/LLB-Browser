@@ -267,7 +267,7 @@ class ComputerAiServiceTest {
         away = null
         assertEquals(Presence.OFF, distant.presence(search = true).first)
 
-        val home = ComputerAiService({ Computer("127.0.0.1:${server.port}", "gemma") }, {}, strangeWifi)
+        val home = ComputerAiService({ Computer("127.0.0.1:${server.port}", "gemma") }, {}, nobody)
         tags()
         assertEquals(Presence.HOME, home.presence(search = false).first)
         server.close()

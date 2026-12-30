@@ -79,12 +79,11 @@ class ComputerAiService(
     /** Whether the computer answers right now, and with which models. [search] also looks for it at other addresses. */
     suspend fun presence(search: Boolean): Pair<Presence, List<String>> {
         val known = computer() ?: return Presence.OFF to emptyList()
-        if (isInWifi()) {
-            models(known.address)?.let { return Presence.HOME to it }
-            if (search) find(known.model)?.let { (address, models) ->
-                onMoved(known.copy(address = address))
-                return Presence.HOME to models
-            }
+        // Asked without Wi-Fi too: a VPN or the phone's own hotspot can hide the home network from the app.
+        models(known.address)?.let { return Presence.HOME to it }
+        if (search) find(known.model)?.let { (address, models) ->
+            onMoved(known.copy(address = address))
+            return Presence.HOME to models
         }
         val away = away() ?: return Presence.OFF to emptyList()
         val url = "${away.address}/api/tags".toHttpUrlOrNull() ?: return Presence.OFF to emptyList()
