@@ -124,8 +124,8 @@
     <string name="voice_unpacking">Unpacking: %1$d%%. Keep the app open, it takes a couple of minutes.</string>
     <string name="voice_failed">It did not work. Check the internet connection and try again.</string>
     <string name="voice_no_space">Not enough space: about 850 MB is needed during installation.</string>
-    <string name="voice_choose">Tap a voice to hear and choose it.</string>
-    <string name="voice_try">Tap a voice to hear a sample. The chosen one starts working after the download, which has all four.</string>
+    <string name="voice_choose">Tap a voice to choose it. The speaker icon only plays a sample.</string>
+    <string name="voice_try">Words are read by the voice of the phone now. Tap a speaker icon to hear a sample. You can choose a natural voice after the download, which has all four.</string>
     <string name="voice_woman">female</string>
     <string name="voice_man">male</string>
     <string name="voice_phone">Voice of the phone</string>
@@ -133,4 +133,10 @@
     <string name="works_away">Works away from home too, over the internet.</string>
     <string name="works_at_home">Works only on your home Wi-Fi for now. To use AI away from home, run “away” on the computer.</string>
     <string name="error_key_refused">The computer no longer recognises this phone. At home, run “away” on the computer, then “start-ai”, and open the settings here.</string>
+    <string name="guide">Guide</string>
+    <string name="guide_language">en</string>
+    <string name="open_guide">How to connect AI, step by step</string>
+    <string name="computer_needs_wifi">The phone is not on Wi-Fi now. The first time the computer can be found only at home: connect the phone to the same Wi-Fi as the computer and try again.</string>
+    <string name="computer_internet_address">You do not need to type this address, the app gets it by itself. Connect the phone to your home Wi-Fi and tap “Find the computer”.</string>
+    <string name="mode_hint">Turn off Translate Mode first</string>
 </resources>

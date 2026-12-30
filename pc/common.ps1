@@ -23,7 +23,7 @@ function Stop-WithMessage($text) {
 
 function Assert-NotSystemDrive {
     if ($Root.StartsWith($env:SystemDrive, [StringComparison]::OrdinalIgnoreCase)) {
-        Stop-WithMessage "Папка лежит на диске $env:SystemDrive. Перенеси её на диск D, например в D:\AI, и запусти снова."
+        Stop-WithMessage "Папка лежит на диске $env:SystemDrive. Перенесите её на диск D, например в D:\AI, и запустите снова."
     }
 }
 
@@ -65,7 +65,7 @@ function Test-Server {
     }
 }
 
-# Запускает сервер в этом же окне: закроешь окно, и он остановится.
+# Запускает сервер в этом же окне: закроете окно, и он остановится.
 function Start-Server {
     $server = Start-Process -FilePath $Ollama -ArgumentList 'serve' -NoNewWindow -PassThru `
         -RedirectStandardError (Join-Path $Root 'data\server.log')
@@ -89,8 +89,8 @@ function Test-PhoneAllowed($rule = $ModelRule) {
 # Вызывать до Use-FoldersHere или после Restore-Folders: окно с запросом прав должно открываться с обычными настройками Windows.
 function Allow-Phone($rule = $ModelRule) {
     if (Test-PhoneAllowed $rule) { return $true }
-    Write-Host 'Сейчас Windows спросит разрешение на изменение брандмауэра. Нажми «Да».'
-    Write-Host 'Если окна не видно, посмотри на панель задач: там может мигать значок щита.'
+    Write-Host 'Сейчас Windows спросит разрешение на изменение брандмауэра. Нажмите «Да».'
+    Write-Host 'Если окна не видно, посмотрите на панель задач: там может мигать значок щита.'
     Write-Host 'Windows закрывает этот запрос сама примерно через две минуты.'
     $report = Join-Path $Root 'firewall-error.txt'
     Remove-Item $report -ErrorAction SilentlyContinue
@@ -122,7 +122,7 @@ function Allow-Phone($rule = $ModelRule) {
 function Repeat-AllowPhone($rule = $ModelRule) {
     while ($true) {
         Write-Host ''
-        $answer = Read-Host 'Нажми Enter, чтобы показать запрос ещё раз. Чтобы закончить без него, напиши n и нажми Enter'
+        $answer = Read-Host 'Нажмите Enter, чтобы показать запрос ещё раз. Чтобы закончить без него, напишите n и нажмите Enter'
         if ($answer -eq 'n') { return $false }
         if (Allow-Phone $rule) { return $true }
     }

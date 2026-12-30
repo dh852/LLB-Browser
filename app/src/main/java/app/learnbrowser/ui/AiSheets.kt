@@ -48,17 +48,29 @@ import app.learnbrowser.ai.ChatMessage
 fun ExplanationSheet(
     explanation: Explanation,
     onClose: () -> Unit,
+    onSay: (String) -> Unit,
     onAsk: (String) -> Unit,
     onRetry: () -> Unit,
     onOpenSettings: () -> Unit,
 ) = ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-    ExplanationContent(explanation, onAsk, onRetry, onOpenSettings)
+    ExplanationContent(explanation, onSay, onAsk, onRetry, onOpenSettings)
 }
 
 @Composable
-fun ExplanationContent(explanation: Explanation, onAsk: (String) -> Unit, onRetry: () -> Unit, onOpenSettings: () -> Unit) =
+fun ExplanationContent(
+    explanation: Explanation, onSay: (String) -> Unit, onAsk: (String) -> Unit, onRetry: () -> Unit, onOpenSettings: () -> Unit,
+) =
     Column(Modifier.imePadding().padding(horizontal = 24.dp)) {
-        Text(explanation.phrase, style = MaterialTheme.typography.titleLarge)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(explanation.phrase, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge)
+            BarButton(R.drawable.ic_speaker, R.string.say) { onSay(explanation.phrase) }
+        }
+        explanation.kind?.let {
+            Text(
+                "${it.dictionaryForm} — ${it.partOfSpeech}",
+                style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
+            )
+        }
         Conversation(
             explanation.talk, explanation.answer, Modifier.weight(1f, fill = false),
             // The explanation is read from its beginning; answers to questions are followed to the end.

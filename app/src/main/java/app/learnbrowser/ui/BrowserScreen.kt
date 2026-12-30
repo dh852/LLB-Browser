@@ -173,6 +173,7 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                     EmptyPage(model.dueCount, model::openBooks, model::startReview)
                 } else {
                     TranslateButton(model.translateOnTap, Modifier.align(Alignment.BottomEnd), model::toggleTranslateOnTap)
+                    Appearing(Unit.takeIf { model.showsModeHint }) { ModeHint(model::closeModeHint) }
                 }
                 tab.loadProblem?.let {
                     LoadProblemView(it, Modifier.align(Alignment.BottomCenter), web::loadUrl, web::keepWaiting)
@@ -238,7 +239,7 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
     model.fileOffer?.let { FileOfferDialog(it, model::decideOnFile) }
     model.explanation?.let {
         ExplanationSheet(
-            it, model::closeExplanation, onAsk = model::askAboutExplanation, onRetry = model::continueExplanation,
+            it, model::closeExplanation, onSay = model::say, onAsk = model::askAboutExplanation, onRetry = model::continueExplanation,
             onOpenSettings = { model.closeExplanation(); model.openSettings() },
         )
     }
@@ -305,7 +306,10 @@ private class TabListener(
         scope.launch {
             val web = tab.web ?: return@launch
             // A chapter ends with a link to the next one; it works without leaving the translate mode.
-            if (!web.followBookLink(x, y)) web.wordAt(x, y, language)?.let(model::openPopup)
+            val followed = web.followBookLink(x, y)
+            val word = if (followed) null else web.wordAt(x, y, language)
+            model.countTap(foundWord = followed || word != null)
+            word?.let(model::openPopup)
         }
     }
 

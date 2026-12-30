@@ -7,6 +7,7 @@ import android.media.AudioTrack
 import android.media.MediaPlayer
 import android.util.Log
 import android.util.LruCache
+import com.k2fsa.sherpa.onnx.GenerationConfig
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig
@@ -28,7 +29,7 @@ class Speech(val samples: FloatArray, val rate: Int)
 
 /** Turns text into sound. */
 interface Speaking {
-    /** Null when it does not know how to pronounce something in the text. */
+    /** Null when it cannot read the text, for example because it is not in English. */
     fun speak(text: String, speaker: Speaker): Speech?
     fun close()
 }
@@ -39,11 +40,13 @@ class KokoroSpeaking(context: Context, folder: File) : Speaking {
     private val lexicon = File(folder, VoicePack.LEXICON)
     private val words: Set<String>
     private val engine: OfflineTts
+    private val pronunciation: Pronunciation
 
     init {
         // Rewritten each time, because a new version of the app may bring a better file.
         context.assets.open("voice/lexicon-forms.txt").use { from -> forms.outputStream().use(from::copyTo) }
         words = wordsOf(lexicon) + wordsOf(forms)
+        pronunciation = Pronunciation(words::contains, ::lookUp, LetterSounds(context.assets.open("voice/letters.bin")))
         val kokoro = OfflineTtsKokoroModelConfig(
             model = File(folder, VoicePack.MODEL).path, voices = File(folder, VoicePack.VOICES).path,
             tokens = File(folder, VoicePack.TOKENS).path, lexicon = "${lexicon.path},${forms.path}",
@@ -53,26 +56,30 @@ class KokoroSpeaking(context: Context, folder: File) : Speaking {
     }
 
     override fun speak(text: String, speaker: Speaker): Speech? {
-        // The engine leaves out words it does not know without saying so.
-        val asked = Pronounced.wordsIn(text) ?: return null
-        if (asked.any { it !in words }) return null
-        val audio = engine.generate(text.replace('’', '\''), speaker.id, 1f)
+        // The engine leaves out words it does not know without saying so, therefore it gets the sounds of such texts.
+        val audio = if (pronunciation.isAllKnown(text)) {
+            engine.generate(Pronunciation.plain(text), speaker.id, 1f)
+        } else {
+            val sounds = pronunciation.soundsOf(text) ?: return null
+            val config = GenerationConfig(sid = speaker.id, phonemeCodepoints = arrayOf(sounds.codePoints().toArray()))
+            engine.generateWithConfig(text, config)
+        }
         return Speech(audio.samples, audio.sampleRate).takeIf { it.samples.isNotEmpty() }
     }
 
     override fun close() = engine.release()
 
+    private fun lookUp(asked: Set<String>): Map<String, String> {
+        val found = HashMap<String, String>()
+        for (file in listOf(forms, lexicon)) file.forEachLine { line ->
+            val word = line.substringBefore(' ').lowercase()
+            if (word in asked) found[word] = line.substringAfter(' ').replace(" ", "")
+        }
+        return found
+    }
+
     private fun wordsOf(file: File): Set<String> =
         file.useLines { lines -> lines.mapTo(HashSet(300_000)) { it.substringBefore(' ').lowercase() } }
-}
-
-internal object Pronounced {
-    /** The words to look up, or null when the text has something that is not a word. */
-    fun wordsIn(text: String): List<String>? {
-        val plain = text.replace('’', '\'').lowercase()
-        if (plain.any { it.isDigit() }) return null
-        return Regex("[\\p{L}\\p{M}']+").findAll(plain).map { it.value.trim('\'') }.filter { it.isNotEmpty() }.toList().ifEmpty { null }
-    }
 }
 
 /**
@@ -115,6 +122,11 @@ class NaturalVoice(
             delay(PREPARE_AFTER_MS)
             speech(text, language, speaker)
         }
+    }
+
+    override fun sayByPhone(text: String, language: Language) {
+        saying?.cancel()
+        phone.say(text, language)
     }
 
     private fun speakerFor(language: Language) = if (language.code == "en" && isReady()) speaker() else null

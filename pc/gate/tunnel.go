@@ -62,7 +62,7 @@ func waitForLogin(ctx context.Context, client *local.Client, ask func(what, link
 		}
 		if n.BrowseToURL != nil && *n.BrowseToURL != "" && !asked {
 			asked = true
-			ask("Шаг 1 из 2. В браузере войди в Tailscale, например через Google, и нажми Connect.", *n.BrowseToURL)
+			ask("Шаг 1 из 2. В браузере войдите в Tailscale, например через Google, и нажмите Connect.", *n.BrowseToURL)
 		}
 		if n.State != nil && *n.State == ipn.Running {
 			return nil
@@ -89,7 +89,7 @@ func waitForFunnel(ctx context.Context, client *local.Client, ask func(what, lin
 				}
 			} else if !answer.Complete && answer.URL != "" {
 				asked = true
-				ask("Шаг 2 из 2. В браузере разреши Funnel: это и есть адрес компьютера в интернете.", answer.URL)
+				ask("Шаг 2 из 2. В браузере разрешите Funnel: это и есть адрес компьютера в интернете.", answer.URL)
 			}
 		}
 		select {

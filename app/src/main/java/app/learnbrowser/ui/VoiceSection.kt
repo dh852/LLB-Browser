@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -29,6 +31,7 @@ fun VoiceSection(
     speaker: Speaker?,
     pack: PackState,
     onChoose: (Speaker?) -> Unit,
+    onListen: (Speaker?) -> Unit,
     onInstall: () -> Unit,
     onRemove: () -> Unit,
 ) {
@@ -38,13 +41,13 @@ fun VoiceSection(
     val isReady = pack == PackState.Ready
     if (!isReady) Text(stringResource(R.string.voice_offer), style = MaterialTheme.typography.bodyMedium)
     Text(stringResource(if (isReady) R.string.voice_choose else R.string.voice_try), style = MaterialTheme.typography.bodyMedium)
-    // The samples are a part of the app, so all speakers can be heard and chosen before the download.
-    val chosen = if (isReady) speaker else speaker ?: Speaker.HEART
+    // The samples are a part of the app, so all speakers can be heard before the download, but not chosen.
+    val chosen = speaker.takeIf { isReady }
     Column {
+        Choice(stringResource(R.string.voice_phone), chosen == null, true, { onChoose(null) }) { onListen(null) }
         Speaker.entries.forEach {
-            Choice("${it.title}, ${stringResource(if (it.isWoman) R.string.voice_woman else R.string.voice_man)}", chosen == it) { onChoose(it) }
+            Choice("${it.title}, ${stringResource(if (it.isWoman) R.string.voice_woman else R.string.voice_man)}", chosen == it, isReady, { onChoose(it) }) { onListen(it) }
         }
-        if (isReady) Choice(stringResource(R.string.voice_phone), chosen == null) { onChoose(null) }
     }
     when (pack) {
         PackState.Ready -> TextButton(onRemove) { Text(stringResource(R.string.voice_remove)) }
@@ -63,11 +66,13 @@ fun VoiceSection(
 }
 
 @Composable
-private fun Choice(text: String, selected: Boolean, onClick: () -> Unit) =
-    Row(Modifier.fillMaxWidth().clickable(role = Role.RadioButton, onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
-        RadioButton(selected, onClick = null, Modifier.padding(12.dp))
-        Text(text, Modifier.weight(1f))
-        Icon(painterResource(R.drawable.ic_speaker), null, Modifier.padding(12.dp), MaterialTheme.colorScheme.primary)
+private fun Choice(text: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit, onListen: () -> Unit) =
+    Row(Modifier.fillMaxWidth().clickable(enabled, role = Role.RadioButton, onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(selected, onClick = null, Modifier.padding(12.dp), enabled)
+        Text(text, Modifier.weight(1f), color = LocalContentColor.current.copy(alpha = if (enabled) 1f else 0.5f))
+        IconButton(onListen) {
+            Icon(painterResource(R.drawable.ic_speaker), stringResource(R.string.say), tint = MaterialTheme.colorScheme.primary)
+        }
     }
 
 @Composable

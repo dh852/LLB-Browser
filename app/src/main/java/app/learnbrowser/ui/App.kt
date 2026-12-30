@@ -37,7 +37,7 @@ internal object Motion {
 
 private val Screen.depth get() = when (this) {
     Screen.ONBOARDING, Screen.BROWSER -> 0
-    Screen.REVIEW -> 2
+    Screen.REVIEW, Screen.GUIDE -> 2
     else -> 1
 }
 
@@ -79,6 +79,7 @@ fun App(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: () -> Unit) 
                 Screen.REVIEW -> ReviewScreen(model, onBack = model::leaveSection)
                 Screen.BOOKS -> BooksScreen(model, onBack = model::leaveSection)
                 Screen.DOWNLOADS -> DownloadsScreen(model, onBack = model::leaveSection)
+                Screen.GUIDE -> GuideScreen(onBack = model::leaveSection)
                 else -> Spacer(Modifier.fillMaxSize())
             }
         }

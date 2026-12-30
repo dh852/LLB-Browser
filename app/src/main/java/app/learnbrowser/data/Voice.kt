@@ -12,6 +12,9 @@ interface Voice {
 
     /** The reader sees this text and may ask to say it. */
     fun prepare(text: String, language: Language) = Unit
+
+    /** The voice of the phone, whatever voice is chosen. */
+    fun sayByPhone(text: String, language: Language) = say(text, language)
     fun close()
 }
 

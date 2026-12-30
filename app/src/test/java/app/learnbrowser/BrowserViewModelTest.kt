@@ -11,6 +11,7 @@ import app.learnbrowser.ai.ChatMessage
 import app.learnbrowser.ai.Computer
 import app.learnbrowser.ai.LanguagePair
 import app.learnbrowser.ai.PageContext
+import app.learnbrowser.ai.WordKind
 import app.learnbrowser.ai.WordMeaning
 import app.learnbrowser.books.BookException
 import app.learnbrowser.data.Language
@@ -50,6 +51,7 @@ class BrowserViewModelTest {
     private val word = PageText("Stressed", "I am stressed.", RectF(0.1f, 0.1f, 0.2f, 0.2f))
     private var translates = true
     private var chatFails = false
+    private var kindFailure: AiException.Reason? = null
 
     private val translator = object : QuickTranslator {
         override suspend fun prepare(languages: LanguagePair) = Unit
@@ -58,7 +60,12 @@ class BrowserViewModelTest {
     }
     private val ai = object : AiService {
         override suspend fun translateWord(word: String, sentence: String, at: Int, languages: LanguagePair) =
-            WordMeaning("stressed about sth", "в стрессе")
+            WordMeaning("stressed about", "в стрессе", "stressed about sth")
+
+        override suspend fun wordKind(phrase: String, sentence: String, languages: LanguagePair): WordKind? {
+            kindFailure?.let { throw AiException(it) }
+            return WordKind("to $phrase", "глагол")
+        }
 
         override fun explain(
             phrase: String, sentence: String, page: PageContext, talk: List<ChatMessage>, languages: LanguagePair,
@@ -116,6 +123,21 @@ class BrowserViewModelTest {
     }
 
     @Test
+    fun `the fourth tap past the words tells about the translate mode`() {
+        val model = ready()
+        if (!model.translateOnTap) model.toggleTranslateOnTap()
+        repeat(3) { model.countTap(foundWord = false) }
+        assertFalse(model.showsModeHint)
+        model.countTap(foundWord = true)
+        repeat(3) { model.countTap(foundWord = false) }
+        assertFalse("a word starts the count again", model.showsModeHint)
+        model.countTap(foundWord = false)
+        assertTrue(model.showsModeHint)
+        model.toggleTranslateOnTap()
+        assertFalse(model.showsModeHint)
+    }
+
+    @Test
     fun `popup says when there is no translation`() {
         translates = false
         val model = ready()
@@ -129,6 +151,31 @@ class BrowserViewModelTest {
         model.explain("stressed", "I am stressed.", page)
         assertNull(model.explanation?.answer)
         assertEquals(listOf("Это значит 0"), model.explanation?.talk?.map { it.text })
+    }
+
+    @Test
+    fun `explanation begins with the part of speech, but does not depend on it`() {
+        val model = ready()
+        model.explain("unite", "Readers unite.", page)
+        assertEquals(WordKind("to unite", "глагол"), model.explanation?.kind)
+        model.askAboutExplanation("А почему?")
+        assertEquals(WordKind("to unite", "глагол"), model.explanation?.kind)
+
+        model.explain("Readers from all countries unite here.", "Readers from all countries unite here.", page)
+        assertNull("a sentence is not a part of speech", model.explanation?.kind)
+
+        kindFailure = AiException.Reason.OTHER
+        model.explain("unite", "Readers unite.", page)
+        assertNull(model.explanation?.kind)
+        assertEquals("Это значит 0", model.explanation?.talk?.single()?.text)
+
+        kindFailure = AiException.Reason.COMPUTER_OFF
+        model.explain("unite", "Readers unite.", page)
+        assertEquals(AiException.Reason.COMPUTER_OFF, model.explanation?.answer?.error)
+        kindFailure = null
+        model.continueExplanation()
+        assertEquals("глагол", model.explanation?.kind?.partOfSpeech)
+        assertEquals(1, model.explanation?.talk?.size)
     }
 
     @Test
@@ -189,7 +236,7 @@ class BrowserViewModelTest {
         model.mark(WordStatus.LEARNING)
         model.closePopup()
         model.openPopup(PageText("cat", "A cat.", RectF()))
-        meaning.complete(WordMeaning("stress", "напрягать"))
+        meaning.complete(WordMeaning("stressed", "напряжённый", "stress", "напрягать"))
         assertEquals("cat", model.popup?.word)
         assertNull(model.popup?.status)
         model.openWords()
@@ -200,13 +247,15 @@ class BrowserViewModelTest {
 
     @Test
     fun `a phrase is learned whole, but only the word is marked by its own forms`() {
-        val meaning = CompletableDeferred(WordMeaning("have to", "придётся"))
+        val meaning = CompletableDeferred(WordMeaning("had to", "пришлось", "have to", "быть должным"))
         val model = withComputer(meaning)
-        model.openPopup(PageText("to", "You have to go.", RectF()))
+        model.openPopup(PageText("to", "You had to go.", RectF()))
+        assertEquals("had to" to "пришлось", model.popup!!.let { it.title to it.translation })
         model.mark(WordStatus.LEARNING)
+        assertEquals("the popup keeps the form of the text", "had to", model.popup?.title)
         assertEquals(listOf(LearningWord("to", null)), model.learningWords)
         model.openWords()
-        assertEquals("have to", model.savedWords.single().title)
+        assertEquals("have to" to "быть должным", model.savedWords.single().let { it.title to it.translation })
         model.say(model.savedWords.single().title)
         assertEquals(listOf("en have to"), said)
     }

@@ -84,7 +84,14 @@ class ComputerAiService(
         val messages = JSONArray().system(Prompts.word(languages)).user(Prompts.wordRequest(word, sentence, at))
         val answer = askAnywhere(messages, WORD_FORMAT, search = false)
             .fold("") { all, piece -> all + piece }
-        return parseMeaning(answer) ?: throw AiException(AiException.Reason.OTHER)
+        return parseMeaning(answer, word, sentence, at) ?: throw AiException(AiException.Reason.OTHER)
+    }
+
+    override suspend fun wordKind(phrase: String, sentence: String, languages: LanguagePair): WordKind? {
+        val messages = JSONArray().system(Prompts.kind(languages))
+            .user(Prompts.wordRequest(phrase, sentence, sentence.indexOf(phrase)))
+        val answer = askAnywhere(messages, KIND_FORMAT, search = true).fold("") { all, piece -> all + piece }
+        return parseKind(answer, languages)
     }
 
     override fun explain(
@@ -144,6 +151,8 @@ class ComputerAiService(
         if (away == null || !answered(ask(known, messages, format, away))) throw off
         foreignNetwork = network
     }
+
+    fun isInWifi() = finder.network().isNotEmpty()
 
     private fun pairSoon(address: String) {
         val now = System.nanoTime()
@@ -240,9 +249,19 @@ class ComputerAiService(
         private val JSON = "application/json".toMediaType()
 
         private val WORD_FORMAT = JSONObject(
-            """{"type":"object","properties":{"dictionary_form":{"type":"string"},"translation":{"type":"string"}},
-                "required":["dictionary_form","translation"]}""",
+            """{"type":"object","properties":{"dictionary_form":{"type":"string"},
+                "dictionary_translation":{"type":"string"},"translation":{"type":"string"}},
+                "required":["dictionary_form","dictionary_translation","translation"]}""",
         )
+
+        private val KIND_FORMAT = JSONObject(
+            """{"type":"object","properties":{"dictionary_form":{"type":"string"},
+                "part_of_speech":{"type":"string","enum":[${PartOfSpeech.entries.joinToString { "\"${it.code}\"" }}]},
+                "part_of_speech_name":{"type":"string"}},
+                "required":["dictionary_form","part_of_speech","part_of_speech_name"]}""",
+        )
+
+        private val ENGLISH_MODALS = setOf("can", "could", "may", "might", "must", "shall", "should", "will", "would", "ought")
 
         /** Accepts what a person may type: "192.168.0.5", with a port, or a whole URL. */
         fun normalizeAddress(input: String): String? {
@@ -252,12 +271,67 @@ class ComputerAiService(
             return withPort.takeIf { url(it, "") != null }
         }
 
+        /** The address that Tailscale gives to the computer. */
+        fun isInternetAddress(input: String) =
+            input.trim().lowercase().substringAfter("://").substringBefore('/').substringBefore(':').trimEnd('.').endsWith(".ts.net")
+
+        private val PLACEHOLDERS = setOf("sth", "sb", "something", "somebody", "someone", "do", "one's", "oneself")
+
+        /**
+         * The phrase [form] as it stands around the tapped word: "figured it out" for "figure out". One of its words may
+         * be in another form, and up to two other words may stand inside. Null when it is not found.
+         */
+        fun phraseInText(form: String, sentence: String, at: Int): String? {
+            val parts = form.lowercase().split(Regex("\\s+")).let { all -> all.filter { it !in PLACEHOLDERS }.ifEmpty { all } }
+            val words = Regex("[\\p{L}\\p{M}\\p{N}'’-]+").findAll(sentence).toList()
+            val tapped = words.indexOfFirst { at in it.range }
+            if (tapped < 0) return null
+            var best: IntRange? = null
+            var bestScore = Int.MAX_VALUE
+            for (first in (tapped - parts.size - 1).coerceAtLeast(0)..tapped) {
+                for (last in maxOf(tapped, first + parts.size - 1)..minOf(first + parts.size + 1, words.lastIndex)) {
+                    val inside = words.subList(first, last + 1).map { it.value.lowercase() }
+                    val changed = parts.count { it !in inside }
+                    // The changed word must be there too: "gave up", not just "up", and next to nothing else.
+                    val edges = listOf(parts.first() == inside.first(), parts.last() == inside.last()).count { !it }
+                    if (changed > 1 || edges > changed) continue
+                    // "figured" looks like "figure", "it" does not. Not required, because of "went" and "was".
+                    val missing = parts.firstOrNull { it !in inside }
+                    val alike = missing == null || inside.any { it !in parts && it.first() == missing.first() }
+                    val score = changed * 10 + inside.size + if (alike) 0 else 5
+                    if (score < bestScore) { best = first..last; bestScore = score }
+                }
+            }
+            return best?.let { sentence.substring(words[it.first].range.first, words[it.last].range.last + 1) }
+        }
+
         private fun url(address: String, path: String): HttpUrl? = "http://$address/$path".toHttpUrlOrNull()
 
-        fun parseMeaning(answer: String): WordMeaning? = try {
+        fun parseKind(answer: String, languages: LanguagePair): WordKind? = try {
             val json = JSONObject(answer)
-            WordMeaning(json.getString("dictionary_form").trim(), json.getString("translation").trim())
-                .takeIf { it.dictionaryForm.isNotEmpty() && it.translation.isNotEmpty() }
+            val form = json.getString("dictionary_form").replace("[[", "").replace("]]", "").trim()
+            // The model calls "must" a verb, but there is no "to must".
+            val isModal = languages.target.code == "en" && form.lowercase() in ENGLISH_MODALS
+            val part = if (isModal) PartOfSpeech.MODAL_VERB else PartOfSpeech.entries.firstOrNull { it.code == json.getString("part_of_speech") }
+            val name = part?.name(languages.native) ?: json.optString("part_of_speech_name").trim().lowercase()
+            // English dictionaries for learners write "to unite", but "can" has no such form.
+            val isEnglishVerb = languages.target.code == "en" && (part == PartOfSpeech.VERB || part == PartOfSpeech.PHRASAL_VERB)
+            val head = if (isEnglishVerb && !form.startsWith("to ")) "to $form" else form
+            if (form.isEmpty() || name.isEmpty()) null else WordKind(head, name)
+        } catch (_: JSONException) {
+            null
+        }
+
+        /** [at] is where the tapped word starts in the sentence. */
+        fun parseMeaning(answer: String, word: String, sentence: String, at: Int): WordMeaning? = try {
+            val json = JSONObject(answer)
+            fun text(name: String) = json.optString(name).replace("[[", "").replace("]]", "").trim()
+            val form = text("dictionary_form")
+            val base = text("dictionary_translation")
+            val inText = if (form.any { it.isWhitespace() }) phraseInText(form, sentence, at) else word
+            val translation = text("translation").ifEmpty { base }
+            WordMeaning(inText ?: form, if (inText == null) base.ifEmpty { translation } else translation, form, base.ifEmpty { translation })
+                .takeIf { form.isNotEmpty() && translation.isNotEmpty() }
         } catch (_: JSONException) {
             null
         }

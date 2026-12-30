@@ -1,14 +1,14 @@
 ﻿# Включает ИИ для телефона. Пока открыто это окно, телефон может обращаться к модели.
 . (Join-Path $PSScriptRoot 'common.ps1')
 Use-FoldersHere
-if (-not (Test-Path $Ollama)) { Stop-WithMessage 'Сначала запусти install.bat.' }
+if (-not (Test-Path $Ollama)) { Stop-WithMessage 'Сначала запустите install.bat.' }
 if (Test-Server) { Stop-WithMessage 'Ollama уже запущена, возможно, в другом окне.' }
 
 $server = Start-Server
 $models = @((Invoke-RestMethod "$Local/api/tags").models | ForEach-Object { $_.name })
 if ($models.Count -eq 0) {
     Stop-Process -Id $server.Id -Force
-    Stop-WithMessage 'Модель ещё не скачана. Запусти install.bat.'
+    Stop-WithMessage 'Модель ещё не скачана. Запустите install.bat.'
 }
 $model = $models[0]
 if ($models -contains 'gemma4:12b') { $model = 'gemma4:12b' }
@@ -27,11 +27,11 @@ $address = Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway } |
     Sort-Object { $real -notcontains $_.InterfaceIndex } |
     ForEach-Object { $_.IPv4Address.IPAddress } | Select-Object -First 1
 Write-Host ''
-Write-Host 'ИИ работает. Не закрывай это окно, пока читаешь.' -ForegroundColor Green
+Write-Host 'ИИ работает. Не закрывайте это окно, пока читаете.' -ForegroundColor Green
 if (-not (Test-PhoneAllowed)) {
-    Write-Host 'Телефон может не подключиться: нет разрешения брандмауэра. Запусти allow-phone.bat.' -ForegroundColor Yellow
+    Write-Host 'Телефон может не подключиться: нет разрешения брандмауэра. Запустите allow-phone.bat.' -ForegroundColor Yellow
 }
-Write-Host "В приложении: Настройки, «Найти компьютер». Если не найдёт, введи адрес $address"
+Write-Host "В приложении: Настройки, «Найти компьютер». Если не найдёт, введите адрес $address"
 
 # Доступ вне дома, если он настроен через away.bat. Без него ИИ работает в домашней сети.
 $gateProcess = $null

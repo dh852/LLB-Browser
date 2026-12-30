@@ -8,8 +8,16 @@ data class LanguagePair(val target: Language, val native: Language)
 /** Text of the page the user has already seen. Never holds text below the screen. */
 data class PageContext(val title: String, val text: String, val truncated: Boolean)
 
-/** Dictionary form of the tapped word or its set phrase, and its meaning in this sentence. */
-data class WordMeaning(val dictionaryForm: String, val translation: String)
+/**
+ * @param inText the word as it stands in the text, or the whole phrase it belongs to; [translation] is in the same form
+ * @param dictionaryForm what is learned and shown on cards, with its own translation
+ */
+data class WordMeaning(
+    val inText: String, val translation: String, val dictionaryForm: String = inText, val dictionaryTranslation: String = translation,
+)
+
+/** What stands under the word in the explanation: "to unite" and "глагол". */
+data class WordKind(val dictionaryForm: String, val partOfSpeech: String)
 
 data class ChatMessage(val fromUser: Boolean, val text: String)
 
@@ -20,6 +28,9 @@ data class ChatMessage(val fromUser: Boolean, val text: String)
 interface AiService {
     /** [at] is where the word starts in the sentence. */
     suspend fun translateWord(word: String, sentence: String, at: Int, languages: LanguagePair): WordMeaning
+
+    /** Null when the model gives no usable answer. */
+    suspend fun wordKind(phrase: String, sentence: String, languages: LanguagePair): WordKind?
 
     /**
      * Emits the growing answer piece by piece. [talk] is empty for the explanation itself; later it

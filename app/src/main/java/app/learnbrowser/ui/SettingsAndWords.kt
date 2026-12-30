@@ -17,6 +17,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.RadioButton
@@ -71,11 +72,12 @@ fun SettingsScreen(model: BrowserViewModel, onBack: () -> Unit) = SubScreen(stri
 
         Text(stringResource(R.string.ai), style = MaterialTheme.typography.titleMedium)
         Text(stringResource(R.string.ai_note), style = MaterialTheme.typography.bodyMedium)
+        OutlinedButton(model::openGuide) { Text(stringResource(R.string.open_guide)) }
         ComputerSection(
             model.computer, model.models, model.search, model.worksAway,
             model::findComputer, model::connectTo, model::chooseModel, model::forgetComputer,
         )
-        VoiceSection(model.speaker, model.packState, model::chooseSpeaker, model::installVoice, model::removeVoice)
+        VoiceSection(model.speaker, model.packState, model::chooseSpeaker, model::listenTo, model::installVoice, model::removeVoice)
     }
 }
 
@@ -116,6 +118,8 @@ fun ComputerSection(
     val problem = when (search) {
         ComputerSearch.NOT_FOUND -> R.string.computer_not_found
         ComputerSearch.NO_MODELS -> R.string.computer_without_models
+        ComputerSearch.NO_WIFI -> R.string.computer_needs_wifi
+        ComputerSearch.INTERNET_ADDRESS -> R.string.computer_internet_address
         else -> null
     }
     if (problem != null) Text(stringResource(problem), color = MaterialTheme.colorScheme.error)

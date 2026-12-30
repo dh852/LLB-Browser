@@ -8,6 +8,7 @@ import app.learnbrowser.ai.ComputerAiService
 import app.learnbrowser.ai.ComputerFinder
 import app.learnbrowser.ai.LanguagePair
 import app.learnbrowser.ai.PageContext
+import app.learnbrowser.ai.WordKind
 import app.learnbrowser.ai.WordMeaning
 import app.learnbrowser.data.Language
 import kotlinx.coroutines.flow.first
@@ -61,9 +62,12 @@ class ComputerAiServiceTest {
 
     @Test
     fun `word comes back with dictionary form and translation`() = runBlocking {
-        answer("""{"dictionary_form": "stressed about sth", """, """"translation": "напряжённый"}""")
+        answer(
+            """{"translation": "напряжённый из-за", """,
+            """"dictionary_form": "stressed about sth", "dictionary_translation": "напряжённый"}""",
+        )
         assertEquals(
-            WordMeaning("stressed about sth", "напряжённый"),
+            WordMeaning("stressed about", "напряжённый из-за", "stressed about sth", "напряжённый"),
             service().translateWord("stressed", "Do you feel stressed about work?", 12, pair),
         )
         val request = server.takeRequest()
@@ -151,8 +155,46 @@ class ComputerAiServiceTest {
 
     @Test
     fun `answers in another shape are not shown as a translation`() {
-        assertNull(ComputerAiService.parseMeaning("I am not sure."))
-        assertNull(ComputerAiService.parseMeaning("""{"dictionary_form":"a","translation":""}"""))
+        assertNull(ComputerAiService.parseMeaning("I am not sure.", "a", "a", 0))
+        assertNull(ComputerAiService.parseMeaning("""{"dictionary_form":"a","translation":""}""", "a", "a", 0))
+    }
+
+    @Test
+    fun `the word stays as it is in the text`() {
+        fun shown(form: String, sentence: String): Pair<String, String> {
+            val at = sentence.indexOf("[[")
+            val word = sentence.substringAfter("[[").substringBefore("]]")
+            return ComputerAiService.parseMeaning(
+                JSONObject().put("translation", "x").put("dictionary_translation", "base").put("dictionary_form", form).toString(),
+                word, sentence.replace("[[", "").replace("]]", ""), at,
+            )!!.let { it.inText to it.translation }
+        }
+        assertEquals("readers" to "x", shown("reader", "The [[readers]] unite."))
+        assertEquals("went" to "x", shown("go", "He [[went]] home."))
+        assertEquals("figured it out" to "x", shown("figure out", "He finally figured it [[out]] at midnight."))
+        assertEquals("gave up" to "x", shown("give up", "She [[gave]] up after that."))
+        assertEquals("In the end" to "x", shown("in the end", "[[In]] the end, nobody came."))
+        assertEquals("had to" to "x", shown("have to do sth", "You had [[to]] go to bed."))
+        assertEquals("looked at" to "x", shown("look at", "She looked [[at]] him."))
+        assertEquals("stressed about" to "x", shown("stressed about sth", "Are you [[stressed]] about work?"))
+        assertEquals("a phrase that is not in the text stays in its dictionary form", "make up one's mind" to "base", shown("make up one's mind", "He [[decided]]."))
+    }
+
+    @Test
+    fun `the part of speech is always written in the same way`() = runBlocking {
+        fun kind(form: String, part: String, languages: LanguagePair = pair) = ComputerAiService.parseKind(
+            """{"dictionary_form":"$form","part_of_speech":"$part","part_of_speech_name":"Rzeczownik"}""", languages,
+        )
+        assertEquals(WordKind("to unite", "глагол"), kind("unite", "verb"))
+        assertEquals(WordKind("to unite", "глагол"), kind("to unite", "verb"))
+        assertEquals(WordKind("united", "прилагательное"), kind("united", "adjective"))
+        assertEquals(WordKind("must", "модальный глагол"), kind("must", "verb"))
+        assertEquals(WordKind("gehen", "глагол"), kind("gehen", "verb", LanguagePair(Language("de"), Language("ru"))))
+        assertEquals("rzeczownik", kind("cat", "noun", LanguagePair(Language("en"), Language("pl")))?.partOfSpeech)
+        assertNull(ComputerAiService.parseKind("no idea", pair))
+        answer("""{"dictionary_form":"unite","part_of_speech":"verb","part_of_speech_name":"глагол"}""")
+        assertEquals(WordKind("to unite", "глагол"), service().wordKind("unite", "Readers unite here.", pair))
+        assertTrue(server.takeRequest().body!!.utf8().contains("Readers [[unite]] here."))
     }
 
     private val internet = MockWebServer()
@@ -216,5 +258,21 @@ class ComputerAiServiceTest {
         val request = server.takeRequest()
         assertEquals("/pair", request.target)
         assertEquals("phone-1", request.headers["X-LLB-Phone"])
+    }
+
+    @Test
+    fun `the internet address of the computer is recognised`() {
+        for (it in listOf("reader.example.ts.net", "https://reader.example.ts.net/", " HTTPS://Reader.Example.TS.net:443/x")) {
+            assertTrue(it, ComputerAiService.isInternetAddress(it))
+        }
+        for (it in listOf("192.168.1.20", "192.168.1.20:11434", "pc.local", "ts.net.example.com")) {
+            assertFalse(it, ComputerAiService.isInternetAddress(it))
+        }
+    }
+
+    @Test
+    fun `without wifi there is no home network`() {
+        assertFalse(service(nobody).isInWifi())
+        assertTrue(service(strangeWifi).isInWifi())
     }
 }

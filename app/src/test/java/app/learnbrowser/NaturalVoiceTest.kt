@@ -2,7 +2,6 @@ package app.learnbrowser
 
 import app.learnbrowser.data.Language
 import app.learnbrowser.data.NaturalVoice
-import app.learnbrowser.data.Pronounced
 import app.learnbrowser.data.Speaker
 import app.learnbrowser.data.Speaking
 import app.learnbrowser.data.Speech
@@ -17,7 +16,6 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -89,12 +87,5 @@ class NaturalVoiceTest {
         scope.advanceTimeBy(200_000)
         assertEquals(listOf("play", "closed"), log)
         assertEquals(listOf("make three", "play"), said(voice, "three"))
-    }
-
-    @Test
-    fun `words to look up`() {
-        assertEquals(listOf("don't", "well", "known"), Pronounced.wordsIn("Don’t “well-known”!"))
-        assertNull(Pronounced.wordsIn("42 cats"))
-        assertNull(Pronounced.wordsIn("..."))
     }
 }

@@ -58,7 +58,7 @@ func setup(ctx context.Context, dir string) error {
 	}
 	if conn, err := net.DialTimeout("tcp", "127.0.0.1:"+homePort, time.Second); err == nil {
 		conn.Close()
-		return errors.New("сначала закрой окно start-ai")
+		return errors.New("сначала закройте окно start-ai")
 	}
 	journal, closeJournal, err := openJournal(dir)
 	if err != nil {
@@ -70,7 +70,7 @@ func setup(ctx context.Context, dir string) error {
 	address, err := tunnel.Up(ctx, func(what, link string) {
 		fmt.Println()
 		fmt.Println(what)
-		fmt.Println("Если браузер не открылся, открой эту ссылку вручную:")
+		fmt.Println("Если браузер не открылся, откройте эту ссылку вручную:")
 		fmt.Println(link)
 		openBrowser(link, browserEnv)
 	})
@@ -86,7 +86,7 @@ func setup(ctx context.Context, dir string) error {
 		return err
 	}
 	fmt.Println()
-	fmt.Println("Адрес твоего компьютера в интернете:", address)
+	fmt.Println("Адрес вашего компьютера в интернете:", address)
 	return nil
 }
 
@@ -120,7 +120,7 @@ func run(ctx context.Context, dir string) error {
 	tunnel := newTunnel(dir, journal.Printf)
 	defer tunnel.Close()
 	address, err := tunnel.Up(ctx, func(string, string) {
-		fmt.Println("Вне дома: Tailscale просит войти заново. Закрой это окно и запусти away.bat. Дома ИИ работает как обычно.")
+		fmt.Println("Вне дома: Tailscale просит войти заново. Закройте это окно и запустите away.bat. Дома ИИ работает как обычно.")
 	})
 	if err != nil {
 		return err

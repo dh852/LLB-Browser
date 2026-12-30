@@ -14,14 +14,14 @@ if (-not (Test-Path $Ollama)) {
     $zip = Join-Path $Root 'data\ollama.zip'
     Write-Host '2/3. Скачиваю Ollama, около 1,8 ГБ...' -ForegroundColor Cyan
     & curl.exe -fL --retry 5 -C - -o $zip 'https://github.com/ollama/ollama/releases/latest/download/ollama-windows-amd64.zip'
-    if ($LASTEXITCODE -ne 0) { Stop-WithMessage 'Не удалось скачать. Проверь интернет и запусти install.bat ещё раз: загрузка продолжится.' }
+    if ($LASTEXITCODE -ne 0) { Stop-WithMessage 'Не удалось скачать. Проверьте интернет и запустите install.bat ещё раз: загрузка продолжится.' }
     Write-Host 'Распаковываю...'
     $target = Join-Path $Root 'ollama'
     New-Item -ItemType Directory -Force -Path $target | Out-Null
     & tar.exe -xf $zip -C $target
     if ($LASTEXITCODE -ne 0) {
         Remove-Item $zip, $target -Recurse -Force
-        Stop-WithMessage 'Архив скачался с ошибкой. Запусти install.bat ещё раз.'
+        Stop-WithMessage 'Архив скачался с ошибкой. Запустите install.bat ещё раз.'
     }
     Remove-Item $zip
 } else {
@@ -37,7 +37,7 @@ try {
 } finally {
     if ($server) { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue }
 }
-if (-not $pulled) { Stop-WithMessage 'Модель не скачалась. Запусти install.bat ещё раз: загрузка продолжится.' }
+if (-not $pulled) { Stop-WithMessage 'Модель не скачалась. Запустите install.bat ещё раз: загрузка продолжится.' }
 
 Write-Host ''
 if (-not $allowed) {
@@ -46,8 +46,8 @@ if (-not $allowed) {
     $allowed = Repeat-AllowPhone
 }
 if ($allowed) {
-    Write-Host 'Готово. Теперь запусти start-ai.bat.' -ForegroundColor Green
+    Write-Host 'Готово. Теперь запустите start-ai.bat.' -ForegroundColor Green
 } else {
     Write-Host 'Телефон к модели пока не подключится: нет разрешения брандмауэра.' -ForegroundColor Yellow
-    Write-Host 'Его можно дать позже: запусти allow-phone.bat.' -ForegroundColor Yellow
+    Write-Host 'Его можно дать позже: запустите allow-phone.bat.' -ForegroundColor Yellow
 }

@@ -10,6 +10,7 @@ import app.learnbrowser.data.SavedWord
 import app.learnbrowser.data.Settings
 import app.learnbrowser.data.WordStatus
 import app.learnbrowser.data.WordStore
+import app.learnbrowser.ui.guideText
 import app.learnbrowser.web.LoadProblem
 import app.learnbrowser.web.PageState
 import app.learnbrowser.web.ReaderWebView
@@ -46,6 +47,18 @@ class BackTest {
     private fun MainActivity.pressBack() {
         onBackPressed()
         idle()
+    }
+
+    @Test
+    fun `back from the guide leads to the settings, and the guide is a part of the app`() {
+        val activity = launch()
+        val model = activity.model()
+        model.openSettings()
+        model.openGuide()
+        idle()
+        activity.pressBack()
+        assertEquals(Screen.SETTINGS, model.screen)
+        for (language in listOf("ru", "en")) assertTrue("class=\"dark\"" in guideText(app, language, dark = true))
     }
 
     @Test

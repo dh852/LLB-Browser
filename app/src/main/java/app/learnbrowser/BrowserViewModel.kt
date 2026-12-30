@@ -18,6 +18,8 @@ import app.learnbrowser.ai.Computer
 import app.learnbrowser.ai.ComputerAiService
 import app.learnbrowser.ai.LanguagePair
 import app.learnbrowser.ai.PageContext
+import app.learnbrowser.ai.WordKind
+import app.learnbrowser.ai.WordMeaning
 import app.learnbrowser.books.Book
 import app.learnbrowser.books.BookException
 import app.learnbrowser.books.BookPages
@@ -53,9 +55,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
-enum class Screen { ONBOARDING, BROWSER, SETTINGS, WORDS, REVIEW, BOOKS, DOWNLOADS }
+enum class Screen { ONBOARDING, BROWSER, SETTINGS, WORDS, REVIEW, BOOKS, DOWNLOADS, GUIDE }
 
-enum class ComputerSearch { IDLE, RUNNING, NOT_FOUND, NO_MODELS }
+enum class ComputerSearch { IDLE, RUNNING, NOT_FOUND, NO_MODELS, NO_WIFI, INTERNET_ADDRESS }
 
 data class WordPopup(
     /** The word as it stands in the text. */
@@ -86,7 +88,15 @@ data class Explanation(
     val page: PageContext,
     val talk: List<ChatMessage> = emptyList(),
     val answer: Answer? = null,
-)
+    val kind: WordKind? = null,
+) {
+    /** A whole sentence has no part of speech. */
+    val isShort get() = phrase.split(' ', '\n').size <= SHORT
+
+    private companion object {
+        const val SHORT = 4
+    }
+}
 
 class BrowserViewModel(
     application: Application,
@@ -170,7 +180,10 @@ class BrowserViewModel(
     var bookToShow by mutableStateOf<String?>(null)
 
     /** The word in the pop-up. It outlives the pop-up when the word was saved before its translation came. */
-    private class Lookup(var card: WordPopup, var savedAs: String?, var isNew: Boolean = false, var dictionaryForm: String? = null)
+    private class Lookup(var card: WordPopup, var savedAs: String?, var isNew: Boolean = false, var exact: WordMeaning? = null) {
+        /** The list of words keeps the dictionary form, so its translation is in that form too. */
+        val translation get() = exact?.dictionaryTranslation ?: card.translation
+    }
 
     private var lookup: Lookup? = null
     private var wordJob: Job? = null
@@ -211,8 +224,13 @@ class BrowserViewModel(
 
     fun findComputer() = lookForComputer { find() }
 
-    fun connectTo(input: String) = lookForComputer {
-        ComputerAiService.normalizeAddress(input)?.let { address -> models(address)?.let { address to it } }
+    fun connectTo(input: String) {
+        // The computer shows this address too, but without the key, which only the home network gives, it is useless.
+        if (ComputerAiService.isInternetAddress(input)) {
+            search = ComputerSearch.INTERNET_ADDRESS
+            return
+        }
+        lookForComputer { ComputerAiService.normalizeAddress(input)?.let { address -> models(address)?.let { address to it } } }
     }
 
     private fun lookForComputer(look: suspend ComputerAiService.() -> Pair<String, List<String>>?) {
@@ -222,7 +240,7 @@ class BrowserViewModel(
             val found = computers?.look()
             models = found?.second.orEmpty()
             search = when {
-                found == null -> ComputerSearch.NOT_FOUND
+                found == null -> if (computers?.isInWifi() == false) ComputerSearch.NO_WIFI else ComputerSearch.NOT_FOUND
                 models.isEmpty() -> ComputerSearch.NO_MODELS
                 else -> ComputerSearch.IDLE
             }
@@ -247,6 +265,11 @@ class BrowserViewModel(
         }
     }
 
+    /** How to connect the computer. */
+    fun openGuide() {
+        screen = Screen.GUIDE
+    }
+
     private suspend fun pair(address: String) {
         computers?.pair(address)
         worksAway = settings.away != null
@@ -267,7 +290,20 @@ class BrowserViewModel(
         computer = value
     }
 
+    /** Several taps in a row found no word: the reader is probably trying to press something on the page. */
+    var showsModeHint by mutableStateOf(false)
+        private set
+    private var missedTaps = 0
+
+    fun countTap(foundWord: Boolean) {
+        missedTaps = if (foundWord) 0 else missedTaps + 1
+        showsModeHint = translateOnTap && missedTaps > MISSED_TAPS
+    }
+
+    fun closeModeHint() = countTap(foundWord = true)
+
     fun toggleTranslateOnTap() {
+        closeModeHint()
         translateOnTap = !translateOnTap
         settings.translateOnTap = translateOnTap
         closePopup()
@@ -298,11 +334,11 @@ class BrowserViewModel(
             }
             if (computer != null) {
                 val exact = ignoringFailure { ai.translateWord(found.text, found.sentence, found.at, pair) }
-                word.dictionaryForm = exact?.dictionaryForm
-                if (exact != null && exact.dictionaryForm != found.text) voice.prepare(exact.dictionaryForm, pair.target)
+                word.exact = exact
+                if (exact != null && exact.inText != found.text) voice.prepare(exact.inText, pair.target)
                 word.change(pair.target) {
                     if (exact != null) {
-                        it.copy(title = exact.dictionaryForm, translation = exact.translation, failed = false, refining = false)
+                        it.copy(title = exact.inText, translation = exact.translation, failed = false, refining = false)
                     } else {
                         it.copy(failed = it.translation == null, rough = true, refining = false)
                     }
@@ -316,9 +352,9 @@ class BrowserViewModel(
         card = change(card)
         if (lookup === this) popup = card
         val name = savedAs
-        val translation = card.translation
+        val translation = this.translation
         if (isNew && name != null && translation != null) {
-            words.describe(name, language, translation, dictionaryForm)
+            words.describe(name, language, translation, exact?.dictionaryForm)
             wordsChanged()
         }
     }
@@ -344,7 +380,7 @@ class BrowserViewModel(
             words.update(name, target, status = status)
         } else {
             val card = word.card
-            words.save(SavedWord(card.word, target, card.translation.orEmpty(), card.sentence, status, word.dictionaryForm))
+            words.save(SavedWord(card.word, target, word.translation.orEmpty(), card.sentence, status, word.exact?.dictionaryForm))
             word.savedAs = card.word
             word.isNew = true
         }
@@ -414,15 +450,20 @@ class BrowserViewModel(
 
     private val samples = SamplePlayer(application)
 
-    /** Null is the voice of the phone. Others are heard at once from their samples, even before the download. */
+    /** Null is the voice of the phone. */
     fun chooseSpeaker(value: Speaker?) {
         settings.speaker = value
         speaker = value
+        listenTo(value)
+    }
+
+    /** Speakers are heard from their samples, so this works before the download too. */
+    fun listenTo(value: Speaker?) {
         if (value != null) {
             samples.play(value)
         } else {
             samples.stop()
-            voice.say(VOICE_SAMPLE, Language("en"))
+            voice.sayByPhone(VOICE_SAMPLE, Language("en"))
         }
     }
 
@@ -464,7 +505,11 @@ class BrowserViewModel(
 
     /** One step back from a section of the menu. */
     fun leaveSection() {
-        if (screen == Screen.REVIEW && reviewFromWords) openWords() else screen = Screen.BROWSER
+        when {
+            screen == Screen.REVIEW && reviewFromWords -> openWords()
+            screen == Screen.GUIDE -> openSettings()
+            else -> screen = Screen.BROWSER
+        }
     }
 
     fun openCard() {
@@ -536,7 +581,9 @@ class BrowserViewModel(
 
     fun explain(phrase: String, sentence: String, page: PageContext) {
         closePopup()
-        explanation = Explanation(phrase, sentence, page)
+        explanation = Explanation(phrase, sentence, page).also {
+            if (it.isShort) languages?.let { pair -> voice.prepare(phrase, pair.target) }
+        }
         continueExplanation()
     }
 
@@ -548,9 +595,22 @@ class BrowserViewModel(
     /** Also asks again after an error. */
     fun continueExplanation() {
         val pair = languages ?: return
-        val asked = explanation ?: return
+        var asked = explanation ?: return
         explainJob?.cancel()
         explainJob = viewModelScope.launch {
+            // Asked first and separately: it takes a moment, always has the same shape and does not push the text down later.
+            if (asked.kind == null && asked.talk.isEmpty() && asked.isShort) {
+                explanation = asked.copy(answer = Answer())
+                try {
+                    asked = asked.copy(kind = ai.wordKind(asked.phrase, asked.sentence, pair))
+                } catch (e: AiException) {
+                    // The explanation would only wait for the same computer again.
+                    if (e.reason != AiException.Reason.OTHER) {
+                        explanation = asked.copy(answer = Answer(running = false, error = e.reason))
+                        return@launch
+                    }
+                }
+            }
             val answer = collect(ai.explain(asked.phrase, asked.sentence, asked.page, asked.talk, pair)) {
                 explanation = asked.copy(answer = it)
             }
@@ -625,6 +685,7 @@ class BrowserViewModel(
     private companion object {
         /** Words in one round of cards; more than this is tiring. */
         const val ROUND = 30
+        private const val MISSED_TAPS = 3
         const val VOICE_SAMPLE = "Hello! This is how I read words."
     }
 }
