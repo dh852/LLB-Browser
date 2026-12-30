@@ -100,6 +100,12 @@ class Sites(
         }
     }
 
+    /** Bookmarks and visited pages that fit what is being typed. */
+    suspend fun near(text: String): List<Suggestion> {
+        val marks = bookmarks.map { it.url to it.title }
+        return withContext(queue) { Suggestions.near(text, marks + store.visits().map { it.url to it.title }) }
+    }
+
     fun forget(visit: Visit) {
         history = history - visit
         scope.launch(queue) { store.forgetVisit(visit.url) }

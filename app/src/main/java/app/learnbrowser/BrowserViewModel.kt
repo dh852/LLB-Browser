@@ -42,6 +42,7 @@ import app.learnbrowser.data.SavedFile
 import app.learnbrowser.data.SavedWord
 import app.learnbrowser.data.Settings
 import app.learnbrowser.data.Sites
+import app.learnbrowser.data.Suggestions
 import app.learnbrowser.data.Speaker
 import app.learnbrowser.data.Voice
 import app.learnbrowser.data.VoicePack
@@ -209,6 +210,7 @@ class BrowserViewModel(
     val aloud = AloudModel(application, viewModelScope, settings, aloudPack, computerVoice, worldVoice) { listOfNotNull(languages?.target, languages?.native) }
 
     val sites = Sites(application, settings, viewModelScope, io)
+    val suggestions = Suggestions(settings, sites, io)
 
     /** Reads the rules on the threads of the pages too. */
     val ads = AdBlocker(application, viewModelScope, io) { host, what -> sites.rules.any { it.host == host && it.access == what && it.isAllowed } }

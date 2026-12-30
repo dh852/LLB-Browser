@@ -317,4 +317,7 @@
     <string name="private_tabs">Incognito tabs</string>
     <string name="usual_tabs">Usual tabs</string>
     <string name="no_private_tabs">No incognito tabs</string>
+    <string name="suggest_searches">Search suggestions</string>
+    <string name="suggest_searches_note">What you type goes to Google at once. Nothing is sent from incognito tabs.</string>
+    <string name="fill_in">Put into the field</string>
 </resources>

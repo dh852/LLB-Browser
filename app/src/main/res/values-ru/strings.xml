@@ -318,4 +318,7 @@
     <string name="private_tabs">Вкладки инкогнито</string>
     <string name="usual_tabs">Обычные вкладки</string>
     <string name="no_private_tabs">Вкладок инкогнито нет</string>
+    <string name="suggest_searches">Подсказки при поиске</string>
+    <string name="suggest_searches_note">Набранный текст сразу отправляется в Google. Из вкладок инкогнито он не отправляется.</string>
+    <string name="fill_in">Вставить в строку</string>
 </resources>

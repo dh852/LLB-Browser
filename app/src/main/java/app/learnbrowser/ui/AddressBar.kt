@@ -1,5 +1,13 @@
 package app.learnbrowser.ui
 
+import app.learnbrowser.data.Suggestion
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.heightIn
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -180,6 +188,36 @@ fun AddressPanel(
         }
     }
 }
+
+/** The typed part of a line is thin and the rest is bold. The arrow puts the line into the field, to go on typing. */
+@Composable
+fun SuggestionList(typed: String, all: List<Suggestion>, onFill: (String) -> Unit, onOpen: (url: String) -> Unit) =
+    LazyColumn(Modifier.fillMaxSize()) {
+        items(all, key = { "${it.isSite} ${it.text.lowercase()}" }) { one ->
+            Row(
+                Modifier.fillMaxWidth().animateItem().clickable(role = Role.Button) { onOpen(one.url) }.heightIn(min = 56.dp).padding(start = 20.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(painterResource(if (one.isSite) R.drawable.ic_globe else R.drawable.ic_search), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(Modifier.weight(1f).padding(horizontal = 20.dp, vertical = 8.dp)) {
+                    if (one.title != null) Text(one.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        if (one.text.startsWith(typed, ignoreCase = true)) buildAnnotatedString {
+                            append(one.text.take(typed.length))
+                            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(one.text.drop(typed.length)) }
+                        } else AnnotatedString(one.text),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = if (one.title == null) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
+                        color = if (one.title == null) Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (!one.text.equals(typed, ignoreCase = true)) IconButton({ onFill(one.text) }) {
+                    Icon(painterResource(R.drawable.ic_fill), stringResource(R.string.fill_in), tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+            HorizontalDivider(Modifier.padding(start = 64.dp))
+        }
+    }
 
 private fun copyLink(context: Context, url: String) {
     val clipboard = context.getSystemService(ClipboardManager::class.java)

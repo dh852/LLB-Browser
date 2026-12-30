@@ -120,14 +120,16 @@ fun AiSettings(model: BrowserViewModel, onBack: () -> Unit) = Part(R.string.sett
 @Composable
 fun PrivacySettings(model: BrowserViewModel, onBack: () -> Unit) = Part(R.string.settings_privacy, onBack) {
     val sites = model.sites
+    val suggestions = model.suggestions
     PrivacyContent(
-        sites.keepsHistory, sites.foreignCookies, sites.warnsOfDanger, sites.rules,
+        suggestions.isOn, suggestions::turn, sites.keepsHistory, sites.foreignCookies, sites.warnsOfDanger, sites.rules,
         sites::keepHistory, sites::allowForeignCookies, sites::warnOfDanger, onForgetRule = { sites.setRule(it.host, it.access, null) }, sites::clear,
     )
 }
 
 @Composable
 fun ColumnScope.PrivacyContent(
+    suggests: Boolean, onSuggest: (Boolean) -> Unit,
     keepsHistory: Boolean, foreignCookies: Boolean, warnsOfDanger: Boolean, rules: List<SiteRule>,
     onHistory: (Boolean) -> Unit, onForeignCookies: (Boolean) -> Unit, onDanger: (Boolean) -> Unit, onForgetRule: (SiteRule) -> Unit,
     onClear: (history: Boolean, cookies: Boolean, cache: Boolean) -> Unit,
@@ -135,6 +137,7 @@ fun ColumnScope.PrivacyContent(
     var clearing by remember { mutableStateOf(false) }
     OutlinedButton({ clearing = true }) { Text(stringResource(R.string.clear_data)) }
     Option(R.string.keep_history, R.string.keep_history_note, keepsHistory, onHistory)
+    Option(R.string.suggest_searches, R.string.suggest_searches_note, suggests, onSuggest)
     Option(R.string.foreign_cookies, R.string.foreign_cookies_note, foreignCookies, onForeignCookies)
     Option(R.string.warn_of_danger, R.string.warn_of_danger_note, warnsOfDanger, onDanger)
     Text(stringResource(R.string.site_access), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium)

@@ -141,13 +141,6 @@ class ComputerVoice(
     }
 
     /** Cancelling also stops the work on the computer. */
-    private suspend fun Call.await(): Response = suspendCancellableCoroutine { continuation ->
-        continuation.invokeOnCancellation { cancel() }
-        enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) = continuation.resumeWithException(e)
-            override fun onResponse(call: Call, response: Response) = continuation.resume(response) { _, late, _ -> late.close() }
-        })
-    }
 
     companion object {
         const val ENGLISH = "speech"
@@ -192,4 +185,13 @@ class ComputerVoice(
             }
         }
     }
+}
+
+/** Waits without holding a thread, and stops the call when nobody waits any more. */
+internal suspend fun Call.await(): Response = suspendCancellableCoroutine { continuation ->
+    continuation.invokeOnCancellation { cancel() }
+    enqueue(object : Callback {
+        override fun onFailure(call: Call, e: IOException) = continuation.resumeWithException(e)
+        override fun onResponse(call: Call, response: Response) = continuation.resume(response) { _, late, _ -> late.close() }
+    })
 }

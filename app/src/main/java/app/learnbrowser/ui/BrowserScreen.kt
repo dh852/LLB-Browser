@@ -65,6 +65,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -281,6 +282,7 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
     BackHandler(tab.canGoBack) { web.goBack() }
     BackHandler(model.popup != null) { model.closePopup() }
     BackHandler(newAddress != null) { newAddress = null }
+    LaunchedEffect(newAddress?.text, tab.isPrivate) { model.suggestions.typed(newAddress?.text.orEmpty(), tab.isPrivate) }
 
     TabTheme(tab.isPrivate) {
         Surface(
@@ -371,6 +373,10 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                             url, tab.title, tab.icon, showPage = url.isNotEmpty() && !BookPages.isBook(url) && typed.text.isEmpty(),
                             onEdit = { newAddress = it }, onClose = { newAddress = null },
                         )
+                        if (typed.text.isNotBlank()) SuggestionList(
+                            typed.text.trim(), model.suggestions.shown,
+                            onFill = { newAddress = TextFieldValue(it, TextRange(it.length)) }, onOpen = { newAddress = null; web.open(it) },
+                        )
                     }
                     Appearing(model.popup) { popup ->
                         WordPopupCard(popup, model::mark, model::say) {
@@ -381,7 +387,8 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                 AnimatedVisibility(isReading, enter = expandVertically(Motion.quick()) + fadeIn(Motion.fade()), exit = shrinkVertically(Motion.quick()) + fadeOut(Motion.fade())) {
                     AloudBar(model.aloud, stopReading)
                 }
-                Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                // The keyboard leaves little room for the suggestions.
+                if (newAddress == null) Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     BarButton(R.drawable.ic_chevron_left, R.string.back, tab.canGoBack) { web.goBack() }
                     // At the end of the history there is nowhere to go forward, so the way home takes this place.
                     if (tab.canGoForward) {

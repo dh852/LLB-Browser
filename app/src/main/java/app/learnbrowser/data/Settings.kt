@@ -51,6 +51,11 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("foreign_cookies", true)
         set(value) = prefs.edit { putBoolean("foreign_cookies", value) }
 
+    /** While a search is typed, its text goes to the search engine, which answers with suggestions. */
+    var suggestsSearches: Boolean
+        get() = prefs.getBoolean("suggests_searches", true)
+        set(value) = prefs.edit { putBoolean("suggests_searches", value) }
+
     /** Google's list of dangerous sites, which the system checks by itself. */
     var warnsOfDanger: Boolean
         get() = prefs.getBoolean("warns_of_danger", true)
