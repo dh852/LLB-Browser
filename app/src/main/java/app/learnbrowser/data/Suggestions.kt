@@ -62,6 +62,10 @@ class Suggestions(
         shown = together(text, near)
     }
 
+    /** The site whose name goes on after [text]. The lines may still belong to the letters before. */
+    fun complete(text: String): Suggestion? =
+        if (text.isBlank()) null else shown.firstOrNull { it.isSite && it.title == null && it.text.length > text.length && it.text.startsWith(text, ignoreCase = true) }
+
     private fun together(text: String, near: List<Suggestion>): List<Suggestion> {
         val typed = Suggestion(text, addressToUrl(text)!!, isSite = isAddress(text))
         val places = near + found.filter { it.isSite }

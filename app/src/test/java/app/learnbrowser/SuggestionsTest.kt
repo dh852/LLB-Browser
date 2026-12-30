@@ -38,6 +38,8 @@ class SuggestionsTest {
         assertEquals(listOf("@fanfiction.net", "@m.fanfiction.net/s/1/1/Snow", "fanfic", "fanfiction", "fanfic сайты"), lines)
         assertEquals("https://m.fanfiction.net/", suggestions.shown[0].url)
         assertEquals("Snow, a story", suggestions.shown[1].title)
+        assertEquals("https://m.fanfiction.net/", suggestions.complete("fanfict")?.url)
+        assertEquals(null, suggestions.complete("fanfiction.net"))
         assertEquals("fanfic", server.takeRequest().url.queryParameter("q"))
         // What still fits stays when the search engine does not answer.
         answer("", 500)

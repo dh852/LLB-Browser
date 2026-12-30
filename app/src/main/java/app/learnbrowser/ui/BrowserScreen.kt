@@ -312,7 +312,7 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                                 Toast.makeText(context, R.string.bookmark_added, Toast.LENGTH_SHORT).show()
                             }.takeIf { !isHome && !BookPages.isBook(url) && sites.bookmarkOf(url) == null && sites.bookmarks.size < Sites.MAX_BOOKMARKS })
                     } else {
-                        AddressInput(typed, { newAddress = it }, Modifier.weight(1f)) { newAddress = null; web.open(it) }
+                        AddressInput(typed, { newAddress = it }, Modifier.weight(1f), model.suggestions::complete) { newAddress = null; web.open(it) }
                     }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().onGloballyPositioned { pagePlace = it.boundsInRoot() }) {

@@ -1,5 +1,11 @@
 package app.learnbrowser.ui
 
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import app.learnbrowser.data.Suggestion
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.AnnotatedString
@@ -123,20 +129,40 @@ fun AddressLabel(
     }
 }
 
-/** The same place while a new address is being typed. */
+/**
+ * The same place while a new address is being typed. The rest of a known address is shown after the text as if it
+ * were selected, but it is not in the field: the keyboard would lose the word that it is making.
+ * @param complete gives the site whose address begins with this text
+ */
 @Composable
-fun AddressInput(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, modifier: Modifier, onGo: (String) -> Unit) =
+fun AddressInput(
+    value: TextFieldValue, onChange: (TextFieldValue) -> Unit, modifier: Modifier, complete: (String) -> Suggestion?, onGo: (String) -> Unit,
+) =
     Bar(modifier) {
+        /** The reader has erased the rest of the address, so it does not come back until more is typed. */
+        var isPlain by remember { mutableStateOf(value.text.isNotEmpty()) }
+        val site = if (isPlain || value.selection.end < value.text.length) null else complete(value.text)
+        val mark = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
         val focus = remember { FocusRequester() }
         LaunchedEffect(Unit) { focus.requestFocus() }
         BasicTextField(
-            value, onChange,
+            value,
+            { new ->
+                if (site != null && new.text == value.text.dropLast(1)) {
+                    isPlain = true
+                    onChange(value.copy(composition = null))
+                } else {
+                    isPlain = new.text.length < value.text.length || isPlain && new.text == value.text
+                    onChange(new)
+                }
+            },
             Modifier.weight(1f).focusRequester(focus),
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyLarge.copy(LocalContentColor.current),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-            keyboardActions = KeyboardActions(onGo = { addressToUrl(value.text)?.let(onGo) }),
+            keyboardActions = KeyboardActions(onGo = { (site?.url ?: addressToUrl(value.text))?.let(onGo) }),
+            visualTransformation = if (site == null) VisualTransformation.None else Completion(site.text.drop(value.text.length), mark),
             decorationBox = { field ->
                 Box(Modifier.fillMaxSize().padding(start = 20.dp), Alignment.CenterStart) {
                     if (value.text.isEmpty()) {
@@ -150,6 +176,17 @@ fun AddressInput(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, modi
             BarButton(R.drawable.ic_close, R.string.clear_address) { onChange(TextFieldValue()) }
         }
     }
+
+/** Adds [rest] to what is seen. The cursor cannot go into it. */
+internal data class Completion(private val rest: String, private val mark: Color) : VisualTransformation {
+    override fun filter(text: AnnotatedString) = TransformedText(
+        buildAnnotatedString { append(text); withStyle(SpanStyle(background = mark)) { append(rest) } },
+        object : OffsetMapping {
+            override fun originalToTransformed(offset: Int) = offset
+            override fun transformedToOriginal(offset: Int) = offset.coerceAtMost(text.length)
+        },
+    )
+}
 
 @Composable
 private fun Bar(modifier: Modifier, content: @Composable RowScope.() -> Unit) =
