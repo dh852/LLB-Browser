@@ -686,6 +686,6 @@ class BrowserViewModel(
         /** Words in one round of cards; more than this is tiring. */
         const val ROUND = 30
         private const val MISSED_TAPS = 3
-        const val VOICE_SAMPLE = "Hello! This is how I read words."
+        const val VOICE_SAMPLE = "Hello. This is how I read words."
     }
 }
