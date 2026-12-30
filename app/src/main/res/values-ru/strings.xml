@@ -169,7 +169,6 @@
     <string name="bookmark_title">Название</string>
     <string name="save_bookmark">Сохранить</string>
     <string name="add_bookmark">В закладки</string>
-    <string name="remove_bookmark">Убрать из закладок</string>
     <string name="bookmark_added">Закладка на главном экране</string>
     <string name="history">История</string>
     <string name="search_history">Поиск в истории</string>

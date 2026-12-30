@@ -125,7 +125,10 @@ class Sites(
     /** [icon] and the address of [bigIcon] are known when the page is open. */
     fun addBookmark(url: String, title: String, icon: Bitmap? = null, bigIcon: String? = null) {
         scope.launch {
-            withContext(queue) { store.addBookmark(url, title.trim().ifEmpty { hostOf(url) }) }
+            val isFull = withContext(queue) {
+                (store.bookmarks().size >= MAX_BOOKMARKS).also { if (!it) store.addBookmark(url, title.trim().ifEmpty { hostOf(url) }) }
+            }
+            if (isFull) return@launch
             loadBookmarks()
             if (icon != null) keepIcon(hostOf(url), icon)
             if (bigIcon != null) bigIconAt(url, bigIcon)
@@ -232,10 +235,12 @@ class Sites(
 
     private fun dayOf(time: Long) = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
 
-    private companion object {
-        const val BIG = 96
-        const val MAX_ICON = 192
-        const val MAX_BYTES = 2_000_000L
-        val client by lazy { OkHttpClient() }
+    companion object {
+        /** Two lines of five on the start screen. */
+        const val MAX_BOOKMARKS = 10
+        private const val BIG = 96
+        private const val MAX_ICON = 192
+        private const val MAX_BYTES = 2_000_000L
+        private val client by lazy { OkHttpClient() }
     }
 }

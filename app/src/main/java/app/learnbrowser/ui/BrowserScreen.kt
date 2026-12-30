@@ -79,6 +79,7 @@ import app.learnbrowser.aloud.AloudPage
 import app.learnbrowser.aloud.AloudPlace
 import app.learnbrowser.aloud.AloudText
 import app.learnbrowser.books.BookPages
+import app.learnbrowser.data.Sites
 import app.learnbrowser.data.FileOffer
 import app.learnbrowser.data.SiteAccess
 import app.learnbrowser.data.SiteStore
@@ -306,14 +307,10 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                             { model.closePopup(); web.loadUrl(model.bookPages.contentsUrl(id)) }
                         }, onRead = startReading.takeIf { url.isNotEmpty() && !isReading }, isTranslated = tab.isTranslated,
                             onTranslate = (if (tab.isTranslated) showOriginal else showTranslation).takeIf { url.isNotEmpty() },
-                            isBookmark = sites.bookmarkOf(url) != null,
                             onBookmark = {
-                                val old = sites.bookmarkOf(url)
-                                if (old != null) sites.removeBookmark(old) else {
-                                    sites.addBookmark(url, tab.title, tab.icon, tab.bigIcon)
-                                    Toast.makeText(context, R.string.bookmark_added, Toast.LENGTH_SHORT).show()
-                                }
-                            }.takeIf { !isHome && !BookPages.isBook(url) })
+                                sites.addBookmark(url, tab.title, tab.icon, tab.bigIcon)
+                                Toast.makeText(context, R.string.bookmark_added, Toast.LENGTH_SHORT).show()
+                            }.takeIf { !isHome && !BookPages.isBook(url) && sites.bookmarkOf(url) == null && sites.bookmarks.size < Sites.MAX_BOOKMARKS })
                     } else {
                         AddressInput(typed, { newAddress = it }, Modifier.weight(1f)) { newAddress = null; web.open(it) }
                     }
@@ -457,13 +454,13 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
 @Composable
 private fun BrowserMenu(
     model: BrowserViewModel, onContents: (() -> Unit)?, onRead: (() -> Unit)?, isTranslated: Boolean, onTranslate: (() -> Unit)?,
-    isBookmark: Boolean, onBookmark: (() -> Unit)?,
+    onBookmark: (() -> Unit)?,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton({ model.refreshDue(); open = true }) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.menu)) }
         DropdownMenu(open, { open = false }) {
-            MenuItems(model, onContents, onRead, isTranslated, onTranslate, isBookmark, onBookmark) { open = false }
+            MenuItems(model, onContents, onRead, isTranslated, onTranslate, onBookmark) { open = false }
         }
     }
 }
@@ -471,7 +468,7 @@ private fun BrowserMenu(
 @Composable
 internal fun MenuItems(
     model: BrowserViewModel, onContents: (() -> Unit)?, onRead: (() -> Unit)?, isTranslated: Boolean, onTranslate: (() -> Unit)?,
-    isBookmark: Boolean, onBookmark: (() -> Unit)?, onClose: () -> Unit,
+    onBookmark: (() -> Unit)?, onClose: () -> Unit,
 ) {
     @Composable
     fun Item(icon: Int, text: String, onClick: () -> Unit) = DropdownMenuItem(
@@ -489,10 +486,7 @@ internal fun MenuItems(
     }
     Item(R.drawable.ic_words, stringResource(R.string.my_words), model::openWords)
     Item(R.drawable.ic_book, stringResource(R.string.books), model::openBooks)
-    if (onBookmark != null) {
-        if (isBookmark) Item(R.drawable.ic_star, stringResource(R.string.remove_bookmark), onBookmark)
-        else Item(R.drawable.ic_star_border, stringResource(R.string.add_bookmark), onBookmark)
-    }
+    if (onBookmark != null) Item(R.drawable.ic_star_border, stringResource(R.string.add_bookmark), onBookmark)
     Item(R.drawable.ic_history, stringResource(R.string.history), model::openHistory)
     Item(R.drawable.ic_download, stringResource(R.string.downloads), model::openDownloads)
     Item(R.drawable.ic_settings, stringResource(R.string.settings)) { model.openSettings() }

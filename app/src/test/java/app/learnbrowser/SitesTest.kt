@@ -87,6 +87,17 @@ class SitesTest {
     }
 
     @Test
+    fun `there is room for ten bookmarks`() {
+        for (i in 1..12) sites.addBookmark("https://$i.com/", "$i")
+        idle()
+        assertEquals((1..10).map { "$it" }, sites.bookmarks.map { it.title })
+        sites.removeBookmark(sites.bookmarks[0])
+        sites.addBookmark("https://12.com/", "12")
+        idle()
+        assertEquals((2..10).map { "$it" } + "12", sites.bookmarks.map { it.title })
+    }
+
+    @Test
     fun `a site is asked about once, a private one every time`() {
         val answers = mutableListOf<Set<SiteAccess>>()
         fun ask(isPrivate: Boolean = false) =

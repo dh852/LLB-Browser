@@ -1,5 +1,7 @@
 package app.learnbrowser.ui
 
+import androidx.compose.ui.unit.Dp
+import app.learnbrowser.data.Sites
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.combinedClickable
@@ -126,14 +128,15 @@ fun HomeScreen(
         if (isPrivate) {
             Text(stringResource(R.string.private_text), Modifier.padding(top = 24.dp).widthIn(max = 480.dp), QuietInk.current, textAlign = TextAlign.Center)
         } else {
-            val columns = (this@BoxWithConstraints.maxWidth / 76.dp).toInt().coerceIn(4, 8)
-            // The last tile adds one more.
-            val tiles: List<Bookmark?> = bookmarks + null
+            val columns = 5
+            val tile = ((this@BoxWithConstraints.maxWidth - 40.dp) / columns - 8.dp).coerceIn(40.dp, 60.dp)
+            // The last tile adds one more, while there is room.
+            val tiles: List<Bookmark?> = if (bookmarks.size < Sites.MAX_BOOKMARKS) bookmarks + null else bookmarks
             Column(Modifier.padding(top = 30.dp).widthIn(max = 620.dp), Arrangement.spacedBy(10.dp)) {
                 for (line in tiles.chunked(columns)) Row(Modifier.fillMaxWidth()) {
                     for (bookmark in line) Box(Modifier.weight(1f), Alignment.TopCenter) {
-                        if (bookmark == null) AddTile { edited = Bookmark(0, "", "") }
-                        else BookmarkTile(bookmark, icons[SiteStore.hostOf(bookmark.url)], actions) { edited = bookmark }
+                        if (bookmark == null) AddTile(tile) { edited = Bookmark(0, "", "") }
+                        else BookmarkTile(bookmark, icons[SiteStore.hostOf(bookmark.url)], tile, actions) { edited = bookmark }
                     }
                     repeat(columns - line.size) { Spacer(Modifier.weight(1f)) }
                 }
@@ -159,10 +162,10 @@ private object QuietInk {
 private val TileShape = RoundedCornerShape(18.dp)
 
 @Composable
-private fun BookmarkTile(bookmark: Bookmark, icon: Bitmap?, actions: BookmarkActions, onEdit: () -> Unit) {
+private fun BookmarkTile(bookmark: Bookmark, icon: Bitmap?, size: Dp, actions: BookmarkActions, onEdit: () -> Unit) {
     var menuOpen by remember { mutableStateOf(false) }
     Tile(bookmark.title, onLongClick = { menuOpen = true }, onClick = { actions.onOpen(bookmark) }) {
-        SiteTile(icon, bookmark.title, bookmark.url)
+        SiteTile(icon, bookmark.title, bookmark.url, size)
         DropdownMenu(menuOpen, { menuOpen = false }) {
             @Composable
             fun Item(icon: Int, text: Int, onClick: () -> Unit) = DropdownMenuItem(
@@ -177,26 +180,26 @@ private fun BookmarkTile(bookmark: Bookmark, icon: Bitmap?, actions: BookmarkAct
 }
 
 @Composable
-private fun AddTile(onClick: () -> Unit) = Tile(stringResource(R.string.add), onLongClick = null, onClick) {
-    Surface(Modifier.size(60.dp), TileShape, MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f)) {
+private fun AddTile(size: Dp, onClick: () -> Unit) = Tile(stringResource(R.string.add), onLongClick = null, onClick) {
+    Surface(Modifier.size(size), TileShape, MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f)) {
         Box(contentAlignment = Alignment.Center) { Icon(painterResource(R.drawable.ic_add), null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 
 @Composable
 private fun Tile(name: String, onLongClick: (() -> Unit)?, onClick: () -> Unit, picture: @Composable () -> Unit) = Column(
-    Modifier.clip(RoundedCornerShape(12.dp)).combinedClickable(role = Role.Button, onLongClick = onLongClick, onClick = onClick).padding(4.dp),
+    Modifier.clip(RoundedCornerShape(12.dp)).combinedClickable(role = Role.Button, onLongClick = onLongClick, onClick = onClick).padding(horizontal = 1.dp, vertical = 4.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
 ) {
     Box { picture() }
-    Text(name, Modifier.padding(top = 6.dp).widthIn(max = 70.dp), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(name, Modifier.padding(top = 6.dp).widthIn(max = 70.dp), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 /** The picture of a site: its big icon, its small one on white, or the first letter of its name. */
 @Composable
-internal fun SiteTile(icon: Bitmap?, title: String, url: String) {
+internal fun SiteTile(icon: Bitmap?, title: String, url: String, size: Dp = 60.dp) {
     val hue = (SiteStore.hostOf(url).hashCode().absoluteValue % 360).toFloat()
-    Surface(Modifier.size(60.dp), TileShape, if (icon == null) Color.hsl(hue, 0.42f, 0.42f) else Color.White, Color.White) {
+    Surface(Modifier.size(size), TileShape, if (icon == null) Color.hsl(hue, 0.42f, 0.42f) else Color.White, Color.White) {
         Box(contentAlignment = Alignment.Center) {
             when {
                 icon == null -> Text(title.trim().take(1).uppercase(), fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
