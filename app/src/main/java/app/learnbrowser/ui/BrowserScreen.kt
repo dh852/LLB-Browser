@@ -86,6 +86,7 @@ import app.learnbrowser.data.SiteStore
 import app.learnbrowser.web.BrowserTab
 import app.learnbrowser.web.Incognito
 import app.learnbrowser.web.LoadProblem
+import app.learnbrowser.web.PagePicture
 import app.learnbrowser.web.PageState
 import app.learnbrowser.web.PageTranslation
 import app.learnbrowser.web.ReaderWebView
@@ -239,6 +240,8 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
     /** What the panel under the address field shows, or null while it is closed. */
     var siteFacts by remember { mutableStateOf<SiteFacts?>(null) }
     LaunchedEffect(tab, url) { siteFacts = null }
+    // Taps that missed the words in another tab do not count here.
+    LaunchedEffect(tab) { model.closeModeHint() }
     val showSite: () -> Unit = {
         model.closePopup()
         scope.launch {
@@ -249,9 +252,9 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
     }
     val isHome = url.isEmpty()
     StatusBarInk(if (tabsOpen) privateShown else tab.isPrivate)
-    LaunchedEffect(web, model.translateOnTap, isReading, tab.isTranslated) {
+    LaunchedEffect(web, tab.translates, isReading, tab.isTranslated) {
         // A translated page is for reading and browsing: its words are not the ones being learned.
-        web.translating = isReading || model.translateOnTap && !tab.isTranslated
+        web.translating = isReading || tab.translates && !tab.isTranslated
     }
     LaunchedEffect(web, model.learningWords) {
         model.languages?.let { web.setLearning(model.learningWords, it.target.code) }
@@ -333,10 +336,12 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                     } else {
                         // While the page is read aloud, taps translate anyway; a translated page has nothing to translate.
                         val hasButton = !isReading && !tab.isTranslated
-                        TranslateButton(
-                            model.translateOnTap, isShown = hasButton, Modifier.align(Alignment.BottomEnd), model::toggleTranslateOnTap,
-                        )
-                        Appearing(Unit.takeIf { model.showsModeHint && hasButton }) { ModeHint(model::closeModeHint) }
+                        TranslateButton(tab.translates, isShown = hasButton, Modifier.align(Alignment.BottomEnd)) {
+                            tab.translates = !tab.translates
+                            tabs.changed()
+                            model.translateModeChanged(tab.translates)
+                        }
+                        Appearing(Unit.takeIf { model.showsModeHint && hasButton && tab.translates }) { ModeHint(model::closeModeHint) }
                     }
                     tab.loadProblem?.let {
                         LoadProblemView(it, Modifier.align(Alignment.BottomCenter), web::loadUrl, web::keepWaiting)
@@ -431,7 +436,8 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
     }
 
     sites.request?.let { SiteRequestDialog(it, tab.isPrivate, sites::answer) }
-    model.fileOffer?.let { FileOfferDialog(it, model.files, model::decideOnFile) }
+    PictureOverlay(model.pictures)
+    model.fileOffer?.let { FileOfferSheet(it, model.files, model::decideOnFile) }
     model.explanation?.let {
         ExplanationSheet(
             it, model::closeExplanation, onSay = model::say, onAsk = model::askAboutExplanation, onRetry = model::continueExplanation,
@@ -644,6 +650,12 @@ private class TabListener(
 
     override fun onFile(offer: FileOffer) {
         if (tab === tabs().current) model.offerFile(offer)
+    }
+
+    override fun onPicture(picture: PagePicture) {
+        if (tab !== tabs().current) return
+        model.closePopup()
+        model.pictures.held = picture
     }
 
     override fun onPageCrashed() {

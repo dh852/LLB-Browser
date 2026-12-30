@@ -12,10 +12,12 @@ import app.learnbrowser.web.ReaderWebView
 import app.learnbrowser.web.SavedTab
 import app.learnbrowser.web.Tabs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -57,6 +59,17 @@ class TabsTest {
     fun `the page from before there were tabs is kept`() {
         app.getSharedPreferences("settings", 0).edit().putString("last_url", "https://a.com/").commit()
         assertEquals("https://a.com/", tabs().current.opened)
+    }
+
+    @Test
+    fun `each tab has its own translate mode and a new one starts without it`() {
+        app.getSharedPreferences("settings", 0).edit().putString("tabs", """[{"url":"https://a.com/","title":""}]""").putBoolean("translate_on_tap", true).commit()
+        val tabs = tabs()
+        assertTrue("the common mode from before is kept for old tabs", tabs.current.translates)
+        assertFalse(tabs.add().translates)
+        tabs.add("https://b.com/").translates = true
+        tabs.add("https://c.com/")
+        assertEquals(listOf(true, false, true, false), tabs().all.map { it.translates })
     }
 
     @Test

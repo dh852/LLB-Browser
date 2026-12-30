@@ -91,7 +91,6 @@ fun DownloadsScreen(model: BrowserViewModel, onBack: () -> Unit) {
     DisposableEffect(Unit) { onDispose(files::close) }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { files.onHidden() }
     LifecycleEventEffect(Lifecycle.Event.ON_START) { files.onShown() }
-    Notices(files)
     if (files.folder.area == Area.PRIVATE && files.hasPin) HiddenFromOthers()
     DownloadsContent(files, onBack)
 }
@@ -107,10 +106,12 @@ private fun HiddenFromOthers() {
 }
 
 @Composable
-private fun Notices(files: FilesModel) {
+internal fun Notices(files: FilesModel) {
     val context = LocalContext.current
     LaunchedEffect(files.notice) {
         val text = when (files.notice ?: return@LaunchedEffect) {
+            FilesModel.Notice.SAVED -> R.string.file_saved
+            FilesModel.Notice.NOT_SAVED -> R.string.file_not_saved
             FilesModel.Notice.NOT_MOVED -> R.string.not_moved
             FilesModel.Notice.NOT_DELETED -> R.string.not_deleted
             FilesModel.Notice.NAME_TAKEN -> R.string.name_taken
@@ -185,7 +186,7 @@ fun DownloadsContent(files: FilesModel, onBack: () -> Unit) {
         Ask.Pin -> NewPinDialog(close, files::setPin)
         Ask.ForgottenPin -> Question(R.string.pin_forgotten, R.string.pin_reset_text, R.string.pin_reset, close, files::deletePrivate)
         is Ask.Rename -> NameDialog(R.string.rename, R.string.file_name, R.string.rename, now.entry.name, close) { files.rename(now.entry, it) }
-        is Ask.Move -> FolderPicker(files, files.folder, R.string.move_here, now.what, close) { files.move(now.what, it) }
+        is Ask.Move -> FolderPicker(files, files.folder, now.what, close) { files.move(now.what, it) }
         is Ask.Delete -> Question(
             R.string.delete_forever_question, if (now.what.any { it.folder.area == Area.PRIVATE }) R.string.delete_private_text else R.string.delete_forever_text,
             R.string.delete_forever, close,

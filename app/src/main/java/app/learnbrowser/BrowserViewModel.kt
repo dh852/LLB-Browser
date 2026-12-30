@@ -208,6 +208,7 @@ class BrowserViewModel(
     private val languageFinder = LanguageFinder()
     val aloud = AloudModel(application, viewModelScope, settings, aloudPack, computerVoice, worldVoice, finder = languageFinder) { listOfNotNull(languages?.target, languages?.native) }
 
+    val pictures = PicturesModel(application, viewModelScope, io, onOffer = ::offerFile)
     val files = FilesModel(application, viewModelScope, io, onBook = ::addBook)
     val sites = Sites(application, settings, viewModelScope, io)
     val suggestions = Suggestions(settings, sites, io)
@@ -228,19 +229,16 @@ class BrowserViewModel(
     private var explainJob: Job? = null
     private var chatJob: Job? = null
 
-    var translateOnTap by mutableStateOf(settings.translateOnTap)
-        private set
-
     init {
         // The download goes on without the app, but someone has to unpack it.
         if (voicePack.isLoading) installVoice()
         aloud.continueLoading()
-        warmUpVoice()
+        if (savedTabs.getOrNull(savedCurrentTab)?.translates == true) warmUpVoice()
     }
 
     /** Starting the voice takes seconds, so it happens before the first word is looked up. */
     private fun warmUpVoice() {
-        if (translateOnTap) languages?.let { voice.warmUp(it.target) }
+        languages?.let { voice.warmUp(it.target) }
     }
 
     val systemLanguage: Language get() = settings.native
@@ -352,16 +350,15 @@ class BrowserViewModel(
 
     fun countTap(foundWord: Boolean) {
         missedTaps = if (foundWord) 0 else missedTaps + 1
-        showsModeHint = translateOnTap && missedTaps > MISSED_TAPS
+        showsModeHint = missedTaps > MISSED_TAPS
     }
 
     fun closeModeHint() = countTap(foundWord = true)
 
-    fun toggleTranslateOnTap() {
+    /** The mode of the tab on the screen was switched. */
+    fun translateModeChanged(isOn: Boolean) {
         closeModeHint()
-        translateOnTap = !translateOnTap
-        settings.translateOnTap = translateOnTap
-        warmUpVoice()
+        if (isOn) warmUpVoice()
         closePopup()
     }
 
@@ -477,10 +474,10 @@ class BrowserViewModel(
     }
 
     /** [folder] is null when the file is not wanted. */
-    fun decideOnFile(folder: Folder?) {
+    fun decideOnFile(folder: Folder?, name: String) {
         val offer = fileOffer ?: return
         fileOffer = null
-        if (folder != null && offer.canBeSaved) files.save(offer, folder)
+        if (folder != null && offer.canBeSaved) files.save(offer.copy(name = name), folder)
     }
 
     fun openDownloads() {

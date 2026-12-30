@@ -346,8 +346,6 @@
     <string name="move_to_private">Move to private</string>
     <string name="move_to_trash">Move to trash</string>
     <string name="move_here">Move here</string>
-    <string name="save_here">Save here</string>
-    <string name="up_folder">One folder up</string>
     <string name="restore">Restore</string>
     <string name="delete_forever">Delete forever</string>
     <string name="empty_trash">Empty trash</string>
@@ -364,8 +362,6 @@
     <string name="name_taken">This name is already used here.</string>
     <string name="app_elsewhere">To install the app, move the file to device downloads and open it there.</string>
     <string name="working">Moving files…</string>
-    <string name="save_to">Folder: %1$s</string>
-    <string name="change_folder">Change folder</string>
     <string name="pin">PIN</string>
     <string name="pin_set">Set a PIN</string>
     <string name="pin_change">Change the PIN</string>
@@ -387,4 +383,16 @@
         <item quantity="one">%1$d item</item>
         <item quantity="other">%1$d items</item>
     </plurals>
+    <string name="picture_download">Download image</string>
+    <string name="picture_show">Show image</string>
+    <string name="picture_copy">Copy image</string>
+    <string name="picture_share">Share image</string>
+    <string name="picture_inside">Image from the page</string>
+    <string name="picture_failed">The image could not be loaded.</string>
+    <string name="picture_copied">Image copied</string>
+    <string name="picture_unknown">The app cannot show images of this kind. You can download it.</string>
+    <string name="file_saved">The file is saved in Downloads</string>
+    <string name="file_not_saved">The file could not be saved. The phone may be short of space.</string>
+    <string name="name">Name</string>
+    <string name="place">Location</string>
 </resources>

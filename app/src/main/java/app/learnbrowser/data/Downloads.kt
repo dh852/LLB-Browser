@@ -10,11 +10,16 @@ import android.webkit.MimeTypeMap
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import app.learnbrowser.files.Folder
+import java.io.File
 
 /** A file that a page offers to save. */
-data class FileOffer(val url: String, val name: String, val size: Long, val type: String, val userAgent: String, val page: String?) {
+data class FileOffer(
+    val url: String, val name: String, val size: Long, val type: String, val userAgent: String, val page: String?,
+    /** The file when it has been loaded already. */
+    val ready: File? = null,
+) {
     /** Files that a page makes by itself have no address to load them from. */
-    val canBeSaved get() = url.startsWith("https://") || url.startsWith("http://")
+    val canBeSaved get() = ready != null || url.startsWith("https://") || url.startsWith("http://")
 }
 
 /** A line in the system's list of downloads. [path] is known when the file is there. */

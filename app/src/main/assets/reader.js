@@ -442,6 +442,24 @@
     }
   }
 
+  /** The picture at a point, also under empty elements that lie over it. Null where text is in front. */
+  function pictureAt(fx, fy) {
+    const [x, y] = toPage(fx, fy);
+    const isInside = (r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    for (const el of document.elementsFromPoint(x, y)) {
+      const src = el.tagName === 'IMG' && (el.currentSrc || el.src);
+      if (src) return { src };
+      if (/^(VIDEO|IFRAME|INPUT|TEXTAREA|SELECT|BUTTON)$/.test(el.tagName) || el.isContentEditable) return null;
+      for (const node of el.childNodes) {
+        if (node.nodeType !== 3 || !node.data.trim()) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        if ([...range.getClientRects()].some(isInside)) return null;
+      }
+    }
+    return null;
+  }
+
   /** Address of the app's own link (to the next chapter of a book) at a point, or null. */
   function linkAt(fx, fy) {
     const el = document.elementFromPoint(...toPage(fx, fy));
@@ -896,7 +914,7 @@
 
   Object.defineProperty(window, '__reader', {
     value: Object.freeze({
-      wordAt, selection, seenText, seenAround, setLearning, uncover, linkAt,
+      wordAt, selection, seenText, seenAround, setLearning, uncover, linkAt, pictureAt,
       startAloud, showAloud, aloudAt, stopAloud, nextChapter,
       translatePage, nextTexts, putTexts, showOriginal,
       clear: () => highlight(null),

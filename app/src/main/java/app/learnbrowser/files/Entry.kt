@@ -67,6 +67,13 @@ data class Entry(
                 ?: if (ending == "epub") "application/epub+zip" else "application/octet-stream"
         }
 
+        /** A typed name for a file that was called [old]. Without its ending no app would know how to open it. */
+        fun fileName(typed: String, old: String): String {
+            val name = cleanName(typed) ?: return old
+            val ending = Regex("\\.[A-Za-z0-9]{1,8}$")
+            return if (ending.containsMatchIn(name)) name else name.trimEnd('.') + ending.find(old)?.value.orEmpty()
+        }
+
         /** What is left of a typed name when all that has a meaning in paths is removed. Null when nothing is left. */
         fun cleanName(typed: String) = typed.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), " ").trim().trimStart('.').trim().take(100).trim().ifEmpty { null }
     }

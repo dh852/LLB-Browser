@@ -5,4 +5,5 @@
     <files-path name="trash-inside" path="trash/" />
     <files-path name="private" path="private/" />
     <external-path name="device" path="Download/" />
+    <cache-path name="pictures" path="pictures/" />
 </paths>

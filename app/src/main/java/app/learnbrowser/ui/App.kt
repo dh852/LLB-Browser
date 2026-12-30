@@ -102,6 +102,7 @@ private fun Screens(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: 
         // The browser stays underneath the other screens so that the page keeps its place.
         BrowserScreen(model, linkToOpen, onLinkOpened)
         BackHandler(model.screen != Screen.BROWSER, model::leaveSection)
+        Notices(model.files)
         AnimatedContent(
             model.screen, Modifier.fillMaxSize(),
             transitionSpec = { sectionChange(isDeeper = targetState.depth > initialState.depth) },

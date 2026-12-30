@@ -12,13 +12,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /** What is kept of a tab after the app is closed. An empty [url] is the start screen. */
-data class SavedTab(val url: String, val title: String)
+data class SavedTab(val url: String, val title: String, val translates: Boolean = false)
 
-class BrowserTab(url: String = "", title: String = "", val isPrivate: Boolean = false) {
+class BrowserTab(url: String = "", title: String = "", val isPrivate: Boolean = false, translates: Boolean = false) {
     /** Tells the tabs apart in lists. */
     val id = nextId++
     var url by mutableStateOf(url)
     var title by mutableStateOf(title)
+
+    /** Whether a tap on a word translates it. Off in a new tab, so that its links and buttons work at once. */
+    var translates by mutableStateOf(translates)
     var icon by mutableStateOf<Bitmap?>(null)
     /** Where the site keeps a big picture of itself. */
     var bigIcon: String? = null
@@ -64,7 +67,7 @@ class Tabs(
     private var clock = 0L
 
     init {
-        all += saved.map { BrowserTab(it.url, it.title) }.ifEmpty { listOf(current) }
+        all += saved.map { BrowserTab(it.url, it.title, translates = it.translates) }.ifEmpty { listOf(current) }
         show(all[currentIndex.coerceIn(all.indices)])
     }
 
@@ -122,7 +125,7 @@ class Tabs(
     fun changed() {
         val kept = all.filter { !it.isPrivate }
         save(
-            kept.map { SavedTab(it.url, it.title) }.ifEmpty { listOf(SavedTab("", "")) },
+            kept.map { SavedTab(it.url, it.title, it.translates) }.ifEmpty { listOf(SavedTab("", "")) },
             all.take(all.indexOf(current) + 1).count { !it.isPrivate }.minus(1).coerceAtLeast(0),
         )
     }

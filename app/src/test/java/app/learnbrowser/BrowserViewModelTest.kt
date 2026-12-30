@@ -125,7 +125,6 @@ class BrowserViewModelTest {
     @Test
     fun `the fourth tap past the words tells about the translate mode`() {
         val model = ready()
-        if (!model.translateOnTap) model.toggleTranslateOnTap()
         repeat(3) { model.countTap(foundWord = false) }
         assertFalse(model.showsModeHint)
         model.countTap(foundWord = true)
@@ -133,7 +132,7 @@ class BrowserViewModelTest {
         assertFalse("a word starts the count again", model.showsModeHint)
         model.countTap(foundWord = false)
         assertTrue(model.showsModeHint)
-        model.toggleTranslateOnTap()
+        model.translateModeChanged(isOn = false)
         assertFalse(model.showsModeHint)
     }
 

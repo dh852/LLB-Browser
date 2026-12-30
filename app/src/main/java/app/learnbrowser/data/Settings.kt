@@ -22,10 +22,6 @@ class Settings(context: Context) {
         get() = prefs.getString("native", null)?.let(::Language) ?: Languages.ofSystem()
         set(value) = prefs.edit { putString("native", value.code) }
 
-    var translateOnTap: Boolean
-        get() = prefs.getBoolean("translate_on_tap", false)
-        set(value) = prefs.edit { putBoolean("translate_on_tap", value) }
-
     /** Tabs to reopen after a restart, so a book continues where it was left. */
     val tabs: List<SavedTab>
         get() {
@@ -33,12 +29,14 @@ class Settings(context: Context) {
             val saved = prefs.getString("tabs", null)
                 ?: return listOfNotNull(prefs.getString("last_url", null)?.let { SavedTab(it, "") })
             val list = JSONArray(saved)
-            return List(list.length()) { list.getJSONObject(it).run { SavedTab(getString("url"), getString("title")) } }
+            // Before each tab had a mode of its own, there was one for all.
+            val forAll = prefs.getBoolean("translate_on_tap", false)
+            return List(list.length()) { list.getJSONObject(it).run { SavedTab(getString("url"), getString("title"), optBoolean("translates", forAll)) } }
         }
     val currentTab: Int get() = prefs.getInt("current_tab", 0)
 
     fun saveTabs(tabs: List<SavedTab>, current: Int) = prefs.edit {
-        putString("tabs", JSONArray(tabs.map { JSONObject().put("url", it.url).put("title", it.title) }).toString())
+        putString("tabs", JSONArray(tabs.map { JSONObject().put("url", it.url).put("title", it.title).put("translates", it.translates) }).toString())
         putInt("current_tab", current)
     }
 

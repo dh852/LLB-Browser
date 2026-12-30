@@ -347,8 +347,6 @@
     <string name="move_to_private">Переместить в приватные</string>
     <string name="move_to_trash">Переместить в корзину</string>
     <string name="move_here">Переместить сюда</string>
-    <string name="save_here">Скачивать сюда</string>
-    <string name="up_folder">На папку выше</string>
     <string name="restore">Восстановить</string>
     <string name="delete_forever">Удалить навсегда</string>
     <string name="empty_trash">Очистить корзину</string>
@@ -365,8 +363,6 @@
     <string name="name_taken">Такое название здесь уже есть.</string>
     <string name="app_elsewhere">Чтобы установить приложение, переместите файл в загрузки устройства и откройте его там.</string>
     <string name="working">Перемещаю файлы…</string>
-    <string name="save_to">Папка: %1$s</string>
-    <string name="change_folder">Другая папка</string>
     <string name="pin">Пин-код</string>
     <string name="pin_set">Поставить пин-код</string>
     <string name="pin_change">Сменить пин-код</string>
@@ -390,4 +386,16 @@
         <item quantity="many">%1$d объектов</item>
         <item quantity="other">%1$d объекта</item>
     </plurals>
+    <string name="picture_download">Скачать изображение</string>
+    <string name="picture_show">Показать изображение</string>
+    <string name="picture_copy">Скопировать изображение</string>
+    <string name="picture_share">Поделиться изображением</string>
+    <string name="picture_inside">Изображение со страницы</string>
+    <string name="picture_failed">Не удалось загрузить изображение.</string>
+    <string name="picture_copied">Изображение скопировано</string>
+    <string name="picture_unknown">Этот вид изображений приложение показать не может. Его можно скачать.</string>
+    <string name="file_saved">Файл сохранён в «Загрузках»</string>
+    <string name="file_not_saved">Не удалось сохранить файл. Возможно, на телефоне мало места.</string>
+    <string name="name">Имя</string>
+    <string name="place">Расположение</string>
 </resources>

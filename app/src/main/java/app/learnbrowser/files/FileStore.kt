@@ -71,6 +71,18 @@ class FileStore(private val context: Context, val downloads: Downloads = Downloa
         }
     }
 
+    /** Puts a copy of a file of the app among the saved ones. */
+    fun add(file: File, name: String, to: Folder) = attempt {
+        // The original may still be needed, for example in the clipboard.
+        val copy = File(File(home, "adding").apply { mkdirs() }, System.nanoTime().toString())
+        try {
+            file.copyTo(copy)
+            shelf(to.area).put(copy, to.path, name)
+        } finally {
+            copy.delete()
+        }
+    }
+
     fun list(folder: Folder): List<Entry> = when {
         folder.area == Area.DEVICE && deviceNeedsPermission -> emptyList()
         folder.area == Area.TRASH -> trash.root.listFiles()?.filter { it.isDirectory }?.flatMap { trash.list(it.name) }.orEmpty()
@@ -90,6 +102,9 @@ class FileStore(private val context: Context, val downloads: Downloads = Downloa
         val folder = parent / name
         return folder.takeIf { diskFile(it)?.mkdirs() == true }
     }
+
+    /** Whether something can be put there without surprises. */
+    fun exists(folder: Folder) = folder.path.isEmpty() || diskFile(folder)?.isDirectory == true
 
     private fun diskFile(folder: Folder) = (shelf(folder.area) as? DiskShelf)?.file(folder)
 

@@ -449,3 +449,13 @@ test('text that was not seen stays unseen in the translation and after it', asyn
   await page.evaluate(() => window.__reader.showOriginal());
   assert.ok(!(await seen(page)).text.includes('number59'));
 });
+
+test('a held picture is found under an empty sheet, but text in front of it wins', async () => {
+  const dot = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  const page = await open(`<div style="position:relative;width:300px;height:200px"><img src="${dot}" style="width:300px;height:200px">
+    <a href="https://a.com/" style="position:absolute;inset:0"><span style="position:absolute;left:0;top:0">Caption</span></a></div><p>Plain text.</p>`);
+  const at = (x, y) => page.evaluate((a, b, w, h) => window.__reader.pictureAt(a / w, b / h), x, y, W, H);
+  assert.deepEqual(await at(200, 150), { src: dot });
+  assert.equal(await at(30, 22), null);
+  assert.equal(await at(40, 245), null);
+});

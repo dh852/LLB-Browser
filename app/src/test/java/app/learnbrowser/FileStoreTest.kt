@@ -5,13 +5,17 @@ import android.app.Application
 import android.os.Environment
 import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
+import app.learnbrowser.data.Downloads
 import app.learnbrowser.files.Area
 import app.learnbrowser.files.Entry
 import app.learnbrowser.files.FileStore
+import app.learnbrowser.files.FilesModel
 import app.learnbrowser.files.Folder
 import app.learnbrowser.files.PrivateLock
 import app.learnbrowser.files.Sorting
 import app.learnbrowser.files.inFolder
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -154,6 +158,40 @@ class FileStoreTest {
         assertEquals(listOf("z", "A", "b"), Sorting.SIZE.sort(list).map { it.name })
         assertEquals("evil", Entry.cleanName("../ evil "))
         assertNull(Entry.cleanName(" /.. "))
+    }
+
+    @Test
+    fun `a new name keeps the ending that apps need`() {
+        assertEquals("Моя книга.epub", Entry.fileName("Моя книга", "x.epub"))
+        assertEquals("a.pdf", Entry.fileName(" a.pdf ", "x.epub"))
+        assertEquals("x.epub", Entry.fileName(" ", "x.epub"))
+        assertEquals("a b.epub", Entry.fileName("a/b.", "x.epub"))
+        assertEquals("a", Entry.fileName("a", "noext"))
+    }
+
+    @Test
+    fun `the last folder is offered again until it is gone or closed`() {
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        fun model() = FilesModel(app, scope, Dispatchers.Unconfined, onBook = {})
+        val offer = Downloads.offer("https://a.com/b.epub", null, null, 0, "", null)
+        val model = model()
+        assertEquals(Folder.MAIN, model.targetFor(offer))
+        val books = store.createFolder(Folder.MAIN, "Books")!!
+        val english = store.createFolder(books, "English")!!
+        val file = File(app.cacheDir, "b.epub").apply { writeText("b") }
+        model.save(offer.copy(ready = file), english)
+        assertEquals(listOf("b.epub"), names(english))
+        assertEquals(english, model().targetFor(offer))
+        assertEquals("apps can be installed only from there", Folder.DEVICE, model.targetFor(Downloads.offer("https://a.com/b.apk", null, null, 0, "", null)))
+        model.rename(find(Folder.MAIN, "Books"), "Книги")
+        assertEquals(Folder(Area.MAIN, "Книги/English"), model.target)
+        store.delete(store.list(Folder(Area.MAIN, "Книги")))
+        assertEquals(Folder(Area.MAIN, "Книги"), model.target)
+        val secret = store.createFolder(Folder.PRIVATE, "Secret")!!
+        model.save(offer.copy(ready = file), secret)
+        assertEquals(secret, model.target)
+        PrivateLock(app).set("1234")
+        assertEquals("its name is not shown while it is closed", Folder.PRIVATE, model().target)
     }
 
     @Test

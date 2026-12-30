@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.PointF
 import android.graphics.RectF
 import android.net.Uri
 import android.net.http.SslError
@@ -16,6 +17,7 @@ import android.view.ActionMode
 import android.view.GestureDetector
 import android.view.Menu
 import android.view.MenuItem
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -115,6 +117,9 @@ class ReaderWebView(
 
         /** The page offers a file instead of something to show. */
         fun onFile(offer: FileOffer) = Unit
+
+        /** The reader holds a finger on a picture. */
+        fun onPicture(picture: PagePicture) = Unit
 
         /** The page's process died, for example for lack of memory. This view is no longer usable. */
         fun onPageCrashed()
@@ -223,6 +228,7 @@ class ReaderWebView(
         context,
         object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent): Boolean {
+                heldAt = PointF(e.x, e.y)
                 if (width > 0 && height > 0) callReader("uncover(${e.x / width}, ${e.y / height})")
                 return false
             }
@@ -270,6 +276,7 @@ class ReaderWebView(
             stop()
             listener.onFile(Downloads.offer(url, disposition, type, size, userAgent, page))
         }
+        setOnLongClickListener { holdPicture() }
         webViewClient = Client()
         webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView, newProgress: Int) {
@@ -310,6 +317,30 @@ class ReaderWebView(
 
             override fun onGeolocationPermissionsHidePrompt() = listener.onSiteStopsAsking()
         }
+    }
+
+    private var heldAt = PointF()
+
+    /** False lets the page have the long press, which selects text. */
+    private fun holdPicture(): Boolean {
+        if (beforeFirst || width == 0 || height == 0) return false
+        val hit = hitTestResult
+        when (hit.type) {
+            HitTestResult.IMAGE_TYPE, HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> return hold(hit.extra ?: return false)
+            // Some sites lay an empty sheet over their pictures.
+            HitTestResult.UNKNOWN_TYPE, HitTestResult.SRC_ANCHOR_TYPE ->
+                evaluateJavascript("window.__reader && __reader.pictureAt(${heldAt.x / width}, ${heldAt.y / height})") { answer ->
+                    val url = runCatching { JSONObject(answer).getString("src") }.getOrNull() ?: return@evaluateJavascript
+                    if (hold(url)) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                }
+        }
+        return false
+    }
+
+    private fun hold(url: String): Boolean {
+        val isUsable = url.startsWith("http://") || url.startsWith("https://") || url.startsWith("data:image/")
+        if (isUsable) listener.onPicture(PagePicture(url, pageAddress(), settings.userAgentString, Incognito.cookies(this).getCookie(url)))
+        return isUsable
     }
 
     /** For private tabs, whose answers are not kept. */

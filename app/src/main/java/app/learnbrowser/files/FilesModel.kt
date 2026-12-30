@@ -28,7 +28,7 @@ class FilesModel(
     private val clock: () -> Long = SystemClock::elapsedRealtime,
     private val onBook: (Uri) -> Unit,
 ) {
-    enum class Notice { NOT_MOVED, NOT_DELETED, NAME_TAKEN, NOT_OPENED, APP_ELSEWHERE }
+    enum class Notice { SAVED, NOT_SAVED, NOT_MOVED, NOT_DELETED, NAME_TAKEN, NOT_OPENED, APP_ELSEWHERE }
 
     private val store = FileStore(application)
     private val lock = PrivateLock(application)
@@ -71,16 +71,45 @@ class FilesModel(
     val deviceIsPartial get() = store.deviceIsPartial
     val deviceNeedsPermission get() = store.deviceNeedsPermission
 
+    /** Grows with every new folder. */
+    var folderVersion by mutableStateOf(0)
+        private set
+
     /** Where the last file was saved; the next one is offered the same place. */
-    val target: Folder get() = prefs.getString("target", null)?.let(Folder::parse) ?: Folder.MAIN
+    private var lastTarget: Folder
+        get() = prefs.getString("target", null)?.let(Folder::parse) ?: Folder.MAIN
+        set(value) = prefs.edit { putString("target", value.toString()) }
+
+    /** The folder may be gone meanwhile, and names from the closed private folder are not shown. */
+    val target: Folder
+        get() {
+            val last = lastTarget
+            return when {
+                last.area == Area.DEVICE -> if (deviceNeedsPermission) Folder.MAIN else Folder.DEVICE
+                last.area == Area.PRIVATE && !isUnlocked -> Folder.PRIVATE
+                else -> generateSequence(last) { it.parent }.first(store::exists)
+            }
+        }
+
+    /** The remembered folder has a new name or place. */
+    private fun followTarget(from: Folder, to: Folder) {
+        val last = lastTarget
+        if (last.isIn(from)) lastTarget = Folder(to.area, to.path + last.path.removePrefix(from.path))
+    }
 
     /** The system installs an app only from the common folder. */
     fun targetFor(offer: FileOffer) =
         if (!deviceNeedsPermission && Entry(Folder.MAIN, offer.name, false, type = offer.type).isApp) Folder.DEVICE else target
 
     fun save(offer: FileOffer, to: Folder) {
-        if (to != targetFor(offer)) prefs.edit { putString("target", to.toString()) }
-        store.downloads.start(offer, to)
+        if (to != targetFor(offer)) lastTarget = to
+        if (offer.ready == null) return store.downloads.start(offer, to)
+        scope.launch {
+            turn.withLock {
+                val isSaved = withContext(io) { store.add(offer.ready, offer.name, to) }
+                notice = if (isSaved) Notice.SAVED else Notice.NOT_SAVED
+            }
+        }
     }
 
     fun open() {
@@ -207,20 +236,27 @@ class FilesModel(
         }
     }
 
-    fun move(what: List<Entry>, to: Folder) = work(Notice.NOT_MOVED) { store.move(what, to) }
+    fun move(what: List<Entry>, to: Folder) = work(Notice.NOT_MOVED) {
+        store.move(what, to).also { left -> (what - left.toSet()).filter { it.isFolder }.forEach { followTarget(it.place, to / it.name) } }
+    }
     fun moveToTrash(what: List<Entry>) = work(Notice.NOT_DELETED) { store.moveToTrash(what) }
     fun restore(what: List<Entry>) = work(Notice.NOT_MOVED) { store.restore(what) }
     fun delete(what: List<Entry>) = work(Notice.NOT_DELETED) { store.delete(what) }
     fun emptyTrash() = work(Notice.NOT_DELETED) { store.emptyTrash(); emptyList() }
 
     fun rename(entry: Entry, name: String) {
-        if (name != entry.name) work(Notice.NAME_TAKEN) { if (store.rename(entry, name)) emptyList() else listOf(entry) }
+        if (name != entry.name) work(Notice.NAME_TAKEN) {
+            if (!store.rename(entry, name)) return@work listOf(entry)
+            if (entry.isFolder) followTarget(entry.place, entry.folder / name)
+            emptyList()
+        }
     }
 
     fun createFolder(parent: Folder, name: String, onMade: (Folder) -> Unit = {}) {
         scope.launch {
             turn.withLock {
                 val made = withContext(io) { store.createFolder(parent, name) }
+                folderVersion++
                 if (made == null) notice = Notice.NAME_TAKEN else onMade(made)
                 read()
             }
