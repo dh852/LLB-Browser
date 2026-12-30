@@ -95,7 +95,7 @@ private fun Choice(text: String, selected: Boolean, enabled: Boolean, onClick: (
     }
 
 @Composable
-private fun Progress(text: String, percent: Int, onCancel: (() -> Unit)?) {
+internal fun Progress(text: String, percent: Int, onCancel: (() -> Unit)?) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(text, Modifier.weight(1f))
         if (onCancel != null) TextButton(onCancel) { Text(stringResource(R.string.cancel)) }

@@ -2,6 +2,7 @@ package app.learnbrowser
 
 import app.learnbrowser.data.Language
 import app.learnbrowser.data.NaturalVoice
+import app.learnbrowser.data.SoundCache
 import app.learnbrowser.data.Speaker
 import app.learnbrowser.data.Speaking
 import app.learnbrowser.data.Speech
@@ -23,6 +24,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.IOException
+import java.nio.file.Files
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -44,8 +46,8 @@ class NaturalVoiceTest {
         }
         override fun close() { log += "closed" }
     }
-    private fun voice(start: () -> Speaking = { engine }) =
-        NaturalVoice({ speaker }, { ready }, phone, start, play = { log += "play" }, scope)
+    private fun voice(saved: SoundCache? = null, start: () -> Speaking = { engine }) =
+        NaturalVoice({ speaker }, { ready }, phone, start, play = { log += "play" }, scope, saved)
 
     @Before fun before() = Dispatchers.setMain(StandardTestDispatcher(scope.testScheduler))
     @After fun after() = Dispatchers.resetMain()
@@ -69,6 +71,44 @@ class NaturalVoiceTest {
         speaker = Speaker.HEART
         ready = false
         assertEquals(listOf("phone lane"), said(voice, "lane"))
+    }
+
+    @Test
+    fun `the button is busy until the sound comes`() {
+        val voice = voice()
+        voice.say("lane", en)
+        assertEquals("lane", voice.making)
+        scope.runCurrent()
+        assertEquals(null, voice.making)
+    }
+
+    @Test
+    fun `warming up starts the engine only where it is used`() {
+        var starts = 0
+        val voice = voice { starts++; engine }
+        voice.warmUp(Language("de"))
+        scope.runCurrent()
+        assertEquals(0, starts)
+        voice.warmUp(en)
+        scope.runCurrent()
+        assertEquals(1, starts)
+        said(voice, "lane")
+        assertEquals(1, starts)
+    }
+
+    @Test
+    fun `words said before are kept on the disk`() {
+        val folder = Files.createTempDirectory("words").toFile()
+        assertEquals(listOf("make lane", "play"), said(voice(SoundCache(folder)), "lane"))
+        assertEquals("after the app was closed", listOf("play"), said(voice(SoundCache(folder)), "lane"))
+        speaker = Speaker.BELLA
+        assertEquals("another speaker", listOf("make lane", "play"), said(voice(SoundCache(folder)), "lane"))
+        val small = SoundCache(folder, maxFiles = 2)
+        small.put("street", Speaker.HEART, Speech(floatArrayOf(0.5f, -1f), 24000))
+        assertEquals(2, folder.listFiles()!!.size)
+        assertEquals(listOf(0.5f, -1f), small["street", Speaker.HEART]!!.samples.map { Math.round(it * 100) / 100f })
+        folder.listFiles()!!.forEach { it.writeText("x") }
+        assertEquals(null, small["street", Speaker.HEART])
     }
 
     @Test
@@ -100,7 +140,7 @@ class NaturalVoiceTest {
         scope.advanceTimeBy(1000)
         assertEquals(listOf("make two"), log)
         assertEquals(listOf("play"), said(voice, "two"))
-        scope.advanceTimeBy(200_000)
+        scope.advanceTimeBy(320_000)
         assertEquals(listOf("play", "closed"), log)
         assertEquals(listOf("make three", "play"), said(voice, "three"))
     }

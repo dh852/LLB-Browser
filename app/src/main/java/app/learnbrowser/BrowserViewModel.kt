@@ -20,6 +20,7 @@ import app.learnbrowser.ai.LanguagePair
 import app.learnbrowser.ai.PageContext
 import app.learnbrowser.ai.WordKind
 import app.learnbrowser.ai.WordMeaning
+import app.learnbrowser.aloud.AloudModel
 import app.learnbrowser.books.Book
 import app.learnbrowser.books.BookException
 import app.learnbrowser.books.BookPages
@@ -111,6 +112,7 @@ class BrowserViewModel(
     private val computers: ComputerAiService?,
     private val voice: Voice = PhoneVoice(application),
     private val voicePack: VoicePack = VoicePack(application),
+    private val aloudPack: VoicePack = VoicePack(application, VoicePack.ALOUD),
     private val downloads: Downloads = Downloads(application),
     val bookPages: BookPages = BookPages(application, BookStore(application)),
     private val io: CoroutineDispatcher = Dispatchers.IO,
@@ -189,19 +191,30 @@ class BrowserViewModel(
         val translation get() = exact?.dictionaryTranslation ?: card.translation
     }
 
+    /** Reads pages and books aloud. */
+    val aloud = AloudModel(application, viewModelScope, settings, aloudPack) { listOfNotNull(languages?.target, languages?.native) }
+
     private var lookup: Lookup? = null
     private var wordJob: Job? = null
     private var explainJob: Job? = null
     private var chatJob: Job? = null
 
+    var translateOnTap by mutableStateOf(settings.translateOnTap)
+        private set
+
     init {
         // The download goes on without the app, but someone has to unpack it.
         if (voicePack.isLoading) installVoice()
+        aloud.continueLoading()
+        warmUpVoice()
+    }
+
+    /** Starting the voice takes seconds, so it happens before the first word is looked up. */
+    private fun warmUpVoice() {
+        if (translateOnTap) languages?.let { voice.warmUp(it.target) }
     }
 
     val systemLanguage: Language get() = settings.native
-    var translateOnTap by mutableStateOf(settings.translateOnTap)
-        private set
     var computer by mutableStateOf(settings.computer)
         private set
     /** The computer can also be asked away from home. */
@@ -310,6 +323,7 @@ class BrowserViewModel(
         closeModeHint()
         translateOnTap = !translateOnTap
         settings.translateOnTap = translateOnTap
+        warmUpVoice()
         closePopup()
     }
 
@@ -520,6 +534,9 @@ class BrowserViewModel(
         }
     }
 
+    /** The text whose sound is being made after a press. */
+    val making: String? get() = voice.making
+
     fun say(text: String) {
         languages?.let { voice.say(text, it.target) }
     }
@@ -707,6 +724,7 @@ class BrowserViewModel(
 
     override fun onCleared() {
         samples.stop()
+        aloud.close()
         voice.close()
         words.close()
     }

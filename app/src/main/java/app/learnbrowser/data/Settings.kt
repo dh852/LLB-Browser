@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.core.content.edit
 import app.learnbrowser.ai.Away
 import app.learnbrowser.ai.Computer
+import app.learnbrowser.aloud.SupertonicVoice
 import app.learnbrowser.web.SavedTab
 import org.json.JSONArray
 import org.json.JSONObject
@@ -45,6 +46,15 @@ class Settings(context: Context) {
     var speaker: Speaker?
         get() = prefs.getString("speaker", null)?.let { name -> Speaker.entries.firstOrNull { it.name == name } }
         set(value) = prefs.edit { putString("speaker", value?.name) }
+
+    var aloudSpeed: Float
+        get() = prefs.getFloat("aloud_speed", 1f)
+        set(value) = prefs.edit { putFloat("aloud_speed", value) }
+
+    /** The number of the natural voice that reads pages in this language, or -1 for the voice of the phone. */
+    fun aloudVoice(language: Language) =
+        prefs.getInt("aloud_voice_${language.code}", SupertonicVoice.voicesFor(language).first())
+    fun setAloudVoice(language: Language, voice: Int) = prefs.edit { putInt("aloud_voice_${language.code}", voice) }
 
     /** The way to the computer from outside the home network, or null while the computer has not given it. */
     var away: Away?

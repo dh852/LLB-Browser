@@ -173,7 +173,7 @@ fun WordsContent(
                 supportingContent = { Text(word.sentence) },
                 trailingContent = {
                     Row {
-                        BarButton(R.drawable.ic_speaker, R.string.say) { onSay(word.title) }
+                        SayButton(word.title, onSay)
                         BarButton(R.drawable.ic_delete, R.string.delete) { onForget(word) }
                     }
                 },

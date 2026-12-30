@@ -2,13 +2,16 @@ package app.learnbrowser.ui
 
 import android.graphics.Bitmap
 import android.view.ViewGroup
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,6 +62,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
 import app.learnbrowser.BrowserViewModel
 import app.learnbrowser.R
+import app.learnbrowser.aloud.AloudPage
+import app.learnbrowser.aloud.AloudPlace
 import app.learnbrowser.books.BookPages
 import app.learnbrowser.data.FileOffer
 import app.learnbrowser.web.BrowserTab
@@ -100,13 +105,34 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
         )
         tabs
     }
-    DisposableEffect(tabs) { onDispose { tabs.destroy() } }
+    DisposableEffect(tabs) { onDispose { model.aloud.stop(); tabs.destroy() } }
     val tab = tabs.current
     val web = tab.web ?: return
     val url = tab.url
     /** Where the page is on the screen. */
     var pagePlace by remember { mutableStateOf(Rect.Zero) }
     var tabsButton by remember { mutableStateOf(Rect.Zero) }
+
+    /** Words can be tapped while the page is read aloud, and the reading waits for the reader. */
+    val isReading = model.aloud.state != null
+    var aloudPage by remember { mutableStateOf<TabAloudPage?>(null) }
+    val stopReading = { model.aloud.stop(); aloudPage = null }
+    val startReading: () -> Unit = {
+        model.closePopup()
+        scope.launch {
+            val text = web.startAloud()
+            if (text == null || text.pieces.isEmpty()) {
+                Toast.makeText(context, R.string.aloud_nothing, Toast.LENGTH_LONG).show()
+            } else {
+                aloudPage = TabAloudPage(web, tab.url).also { model.aloud.start(text, it) }
+            }
+        }
+    }
+    val hasLeft = aloudPage?.let { page -> tabs.all.none { it.web === page.web && page.isAt(it.url) } } == true
+    LaunchedEffect(hasLeft) { if (hasLeft) stopReading() }
+    LaunchedEffect(model.popup != null || model.explanation != null || model.chatOpen) {
+        model.aloud.hold(model.popup != null || model.explanation != null || model.chatOpen)
+    }
 
     /** A new tab grows out of the button that opened it. */
     var growing by remember { mutableStateOf<BrowserTab?>(null) }
@@ -117,7 +143,7 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
         tabs.add()
         tabs.current
     }
-    LaunchedEffect(web, model.translateOnTap) { web.translating = model.translateOnTap }
+    LaunchedEffect(web, model.translateOnTap, isReading) { web.translating = model.translateOnTap || isReading }
     LaunchedEffect(web, model.learningWords) {
         model.languages?.let { web.setLearning(model.learningWords, it.target.code) }
     }
@@ -162,7 +188,7 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                     )
                     BrowserMenu(model, onContents = BookPages.idOf(url.toUri())?.let { id ->
                         { model.closePopup(); web.loadUrl(model.bookPages.contentsUrl(id)) }
-                    })
+                    }, onRead = startReading.takeIf { url.isNotEmpty() && !isReading })
                 } else {
                     AddressInput(typed, { newAddress = it }, Modifier.weight(1f)) { newAddress = null; web.open(it) }
                 }
@@ -194,6 +220,9 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                         scope.launch { model.explain(popup.word, popup.sentence, web.seenAround(model.contextLimit(EXPLAIN_CONTEXT))) }
                     }
                 }
+            }
+            AnimatedVisibility(isReading, enter = expandVertically(Motion.quick()) + fadeIn(Motion.fade()), exit = shrinkVertically(Motion.quick()) + fadeOut(Motion.fade())) {
+                AloudBar(model.aloud, stopReading)
             }
             Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 BarButton(R.drawable.ic_chevron_left, R.string.back, tab.canGoBack) { web.goBack() }
@@ -257,23 +286,24 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
 }
 
 @Composable
-private fun BrowserMenu(model: BrowserViewModel, onContents: (() -> Unit)?) {
+private fun BrowserMenu(model: BrowserViewModel, onContents: (() -> Unit)?, onRead: (() -> Unit)?) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton({ model.refreshDue(); open = true }) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.menu)) }
         DropdownMenu(open, { open = false }) {
-            MenuItems(model, onContents) { open = false }
+            MenuItems(model, onContents, onRead) { open = false }
         }
     }
 }
 
 @Composable
-internal fun MenuItems(model: BrowserViewModel, onContents: (() -> Unit)?, onClose: () -> Unit) {
+internal fun MenuItems(model: BrowserViewModel, onContents: (() -> Unit)?, onRead: (() -> Unit)?, onClose: () -> Unit) {
     @Composable
     fun Item(icon: Int, text: String, onClick: () -> Unit) = DropdownMenuItem(
         { Text(text) }, { onClose(); onClick() },
         leadingIcon = { Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.primary) },
     )
+    if (onRead != null) Item(R.drawable.ic_headphones, stringResource(R.string.read_aloud), onRead)
     if (onContents != null) Item(R.drawable.ic_list, stringResource(R.string.contents), onContents)
     if (model.dueCount > 0) {
         Item(R.drawable.ic_cards, stringResource(R.string.review_count, model.dueCount), model::startReview)
@@ -292,6 +322,26 @@ private fun <T : Any> Appearing(value: T?, content: @Composable (T) -> Unit) {
     AnimatedVisibility(value != null, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) { last?.let { content(it) } }
 }
 
+/** The page of a tab that is being read. [address] follows the reading to the next chapters. */
+private class TabAloudPage(val web: ReaderWebView, address: String) : AloudPage {
+    private var address = address
+    private var isMoving = false
+
+    /** The tab learns its new address a little later than this page. */
+    fun isAt(url: String): Boolean {
+        val isHere = url.substringBefore('#') == address.substringBefore('#')
+        if (isHere) isMoving = false
+        return isHere || isMoving
+    }
+
+    override fun show(place: AloudPlace) = web.showAloud(place)
+    override fun hide() = web.stopAloud()
+    override suspend fun next() = web.nextAloud {
+        address = it
+        isMoving = true
+    }
+}
+
 /** Passes on what happens in one tab. Only the tab on the screen can touch the pop-up. */
 private class TabListener(
     private val model: BrowserViewModel,
@@ -308,7 +358,8 @@ private class TabListener(
             // A chapter ends with a link to the next one; it works without leaving the translate mode.
             val followed = web.followBookLink(x, y)
             val word = if (followed) null else web.wordAt(x, y, language)
-            model.countTap(foundWord = followed || word != null)
+            // While a page is read aloud, taps translate without the mode, so there is nothing to explain.
+            if (model.aloud.state == null) model.countTap(foundWord = followed || word != null)
             word?.let(model::openPopup)
         }
     }

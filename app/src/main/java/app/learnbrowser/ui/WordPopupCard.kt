@@ -107,28 +107,29 @@ private fun CardContent(popup: WordPopup, onMark: (WordStatus) -> Unit, onSay: (
             CardButton(R.drawable.ic_book, R.string.mark_learning, LearningColor, popup.status == WordStatus.LEARNING) {
                 onMark(WordStatus.LEARNING)
             }
-            CardButton(R.drawable.ic_speaker, R.string.say, Color.White, selected = false) { onSay(popup.title) }
+            CardButton(selected = false, onClick = { onSay(popup.title) }) { SayIcon(popup.title, Color.White) }
             CardButton(R.drawable.ic_sparkle, R.string.explain, Color(0xFFCDB0EA), selected = false, onClick = onExplain)
         }
     }
 }
 
 @Composable
-private fun CardButton(icon: Int, label: Int, tint: Color, selected: Boolean, onClick: () -> Unit) {
+private fun CardButton(icon: Int, label: Int, tint: Color, selected: Boolean, onClick: () -> Unit) =
+    CardButton(selected, if (selected) tint else ButtonFill, onClick) {
+        Icon(painterResource(icon), stringResource(label), Modifier.size(24.dp), if (selected) Card else tint)
+    }
+
+@Composable
+private fun CardButton(selected: Boolean, fill: Color = ButtonFill, onClick: () -> Unit, content: @Composable () -> Unit) {
     val shape = RoundedCornerShape(10.dp)
     Box(
         Modifier
             .clip(shape)
-            .background(if (selected) tint else ButtonFill)
+            .background(fill)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { this.selected = selected }
             .widthIn(min = 52.dp)
             .heightIn(min = 44.dp),
         contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            painterResource(icon), stringResource(label),
-            tint = if (selected) Card else tint, modifier = Modifier.size(24.dp),
-        )
-    }
+    ) { content() }
 }

@@ -1,0 +1,251 @@
+package app.learnbrowser.aloud
+
+import app.learnbrowser.data.Language
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** What the player shows. Times are in seconds of listening at the chosen speed. */
+data class AloudState(
+    val title: String,
+    val isPlaying: Boolean = true,
+    /** The sound is not ready yet. */
+    val isWaiting: Boolean = false,
+    val position: Float = 0f,
+    val length: Float = 0f,
+    val speed: Float = 1f,
+    /** The voice could not read several pieces in a row. */
+    val failed: Boolean = false,
+)
+
+/** What is being read now: a piece of the text and the word in it. */
+data class AloudPlace(val piece: Int, val start: Int, val end: Int)
+
+/**
+ * Reads a long text aloud. The sound of the next pieces is made while the current one is heard.
+ * All calls come from the thread of [scope]; [maker] does the slow work and must run one task at a time.
+ */
+class ReadAloud(
+    private val scope: CoroutineScope,
+    private val maker: CoroutineDispatcher,
+    private val output: Output,
+    private val make: suspend (text: String, language: Language?) -> Sound?,
+    private val onPlace: (AloudPlace) -> Unit,
+    /** Gives the text that follows, such as the next chapter, or null at the very end. */
+    private val more: suspend () -> AloudText?,
+) {
+    private val shown = MutableStateFlow<AloudState?>(null)
+    /** Null while nothing is being read. */
+    val state: StateFlow<AloudState?> = shown.asStateFlow()
+
+    private var text: AloudText? = null
+    private var piece = 0
+    /** Seconds from the start of the piece, at normal speed. */
+    private var inside = 0f
+    private var reading: Job? = null
+    private val sounds = HashMap<Int, Deferred<Sound?>>()
+    /** The real length of the pieces that were made. */
+    private val lengths = HashMap<Int, Float>()
+    private var perLetter = 0.065f
+    private var speed = 1f
+
+    fun start(text: AloudText, speed: Float) {
+        this.speed = speed
+        open(text)
+        shown.value = AloudState(text.title, speed = speed)
+        play()
+    }
+
+    private fun open(text: AloudText) {
+        forgetSounds()
+        lengths.clear()
+        this.text = text
+        piece = text.first
+        inside = 0f
+    }
+
+    fun play() {
+        if (text == null) return
+        reading?.cancel()
+        shown.update { it?.copy(isPlaying = true, failed = false) }
+        reading = scope.launch { read() }
+    }
+
+    fun pause() {
+        reading?.cancel()
+        shown.update { it?.copy(isPlaying = false, isWaiting = false) }
+    }
+
+    fun toggle() = if (shown.value?.isPlaying == true) pause() else play()
+
+    fun stop() {
+        reading?.cancel()
+        forgetSounds()
+        text = null
+        shown.value = null
+    }
+
+    fun changeSpeed(value: Float) {
+        speed = value
+        showTime()
+        continueFromHere()
+    }
+
+    /** The sound is made again, for example with another voice. */
+    fun voiceChanged() {
+        forgetSounds()
+        lengths.clear()
+        inside = 0f
+        continueFromHere()
+    }
+
+    /** Goes forward or back by [seconds] of listening. */
+    fun skip(seconds: Float) = shown.value?.let { goTo(it.position + seconds) } ?: Unit
+
+    /** Goes to this time of listening. */
+    fun goTo(seconds: Float) {
+        val pieces = text?.pieces ?: return
+        var left = (seconds * speed).coerceAtLeast(0f)
+        var index = 0
+        while (index < pieces.lastIndex && left >= length(index)) left -= length(index++)
+        piece = index
+        inside = left.coerceIn(0f, (length(index) - 0.2f).coerceAtLeast(0f))
+        dropFarSounds()
+        showTime()
+        tell(piece, null)
+        continueFromHere()
+    }
+
+    private fun continueFromHere() {
+        if (shown.value?.isPlaying == true) play()
+    }
+
+    private suspend fun read() {
+        var silentPieces = 0
+        while (true) {
+            var now = text ?: return
+            if (piece >= now.pieces.size) {
+                shown.update { it?.copy(isWaiting = true) }
+                now = more()?.takeIf { it.pieces.isNotEmpty() } ?: return finish(now)
+                open(now)
+                shown.update { it?.copy(title = now.title) }
+            }
+            val index = piece
+            tell(index, null)
+            val task = soundOf(index)
+            if (!task.isCompleted) shown.update { it?.copy(isWaiting = true) }
+            val sound = task.await()
+            shown.update { it?.copy(isWaiting = false) }
+            if (sound == null) {
+                // One strange piece is left out; many of them mean that the voice does not work.
+                if (++silentPieces >= MAX_SILENT) {
+                    forgetSounds()
+                    shown.update { it?.copy(isPlaying = false, failed = true) }
+                    return
+                }
+            } else {
+                silentPieces = 0
+                learn(index, sound)
+                val ahead = scope.launch { makeAhead(index) }
+                try {
+                    var word: WordMark? = null
+                    var told = -1f
+                    output.play(sound, (inside * sound.rate).toInt().coerceIn(0, sound.samples.size - 1), speed) { at ->
+                        inside = at.toFloat() / sound.rate
+                        // Often enough for the clock, but not for every word of a whole novel.
+                        if (inside - told > 0.4f || inside < told) {
+                            told = inside
+                            showTime()
+                        }
+                        val current = sound.marks.lastOrNull { it.at <= at }
+                        if (current != word) {
+                            word = current
+                            tell(index, current)
+                        }
+                    }
+                    delay(((if (index in now.ends) PARAGRAPH_MS else SENTENCE_MS) / speed).toLong())
+                } finally {
+                    ahead.cancel()
+                }
+            }
+            piece = index + 1
+            inside = 0f
+        }
+    }
+
+    private fun finish(text: AloudText) {
+        piece = text.first
+        inside = 0f
+        shown.update { it?.copy(isPlaying = false, isWaiting = false) }
+        showTime()
+    }
+
+    private fun soundOf(index: Int): Deferred<Sound?> = sounds.getOrPut(index) {
+        val now = text!!
+        scope.async { withContext(maker) { make(now.pieces[index], now.language) } }
+    }
+
+    private suspend fun makeAhead(index: Int) {
+        var ready = 0f
+        var next = index + 1
+        val now = text ?: return
+        while (next < now.pieces.size && next <= index + KEEP_AHEAD && ready < AHEAD_SECONDS * speed) {
+            soundOf(next).await()?.let { learn(next, it) }
+            ready += length(next++)
+        }
+        dropFarSounds()
+    }
+
+    private fun learn(index: Int, sound: Sound) {
+        val pieces = text?.pieces ?: return
+        val isNew = lengths.put(index, sound.seconds) == null
+        // Short ones say little about the pace.
+        if (isNew && pieces[index].length > 30) perLetter += (sound.seconds / pieces[index].length - perLetter) * 0.2f
+        showTime()
+    }
+
+    private fun length(index: Int) = lengths[index] ?: (text!!.pieces[index].length * perLetter).coerceAtLeast(0.4f)
+
+    private fun showTime() {
+        val pieces = text?.pieces ?: return
+        var before = 0f
+        var all = 0f
+        for (i in pieces.indices) {
+            if (i == piece) before = all
+            all += length(i)
+        }
+        if (piece >= pieces.size) before = all
+        shown.update { it?.copy(position = (before + inside) / speed, length = all / speed, speed = speed) }
+    }
+
+    private fun tell(index: Int, word: WordMark?) = onPlace(AloudPlace(index, word?.start ?: 0, word?.end ?: 0))
+
+    /** Sound takes about 5 MB a minute. */
+    private fun dropFarSounds() {
+        val far = sounds.keys.filter { it < piece - KEEP_BEHIND || it > piece + KEEP_AHEAD }
+        for (index in far) sounds.remove(index)?.cancel()
+    }
+
+    private fun forgetSounds() {
+        sounds.values.forEach { it.cancel() }
+        sounds.clear()
+    }
+
+    private companion object {
+        const val AHEAD_SECONDS = 60f
+        const val KEEP_BEHIND = 8
+        const val KEEP_AHEAD = 40
+        const val MAX_SILENT = 4
+        const val SENTENCE_MS = 100f
+        const val PARAGRAPH_MS = 380f
+    }
+}

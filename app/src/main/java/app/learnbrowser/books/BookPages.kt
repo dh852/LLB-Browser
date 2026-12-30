@@ -86,7 +86,7 @@ class BookPages(private val context: Context, val store: BookStore) {
         if (chapter > 0) append(link(urlOf(book, chapter - 1), "‹ " + context.getString(R.string.previous_chapter)))
         append(link(contentsUrl(book.id), context.getString(R.string.contents)))
         if (chapter in 0 until book.info.chapters.lastIndex) {
-            append(link(urlOf(book, chapter + 1), context.getString(R.string.next_chapter) + " ›"))
+            append(link(urlOf(book, chapter + 1), context.getString(R.string.next_chapter) + " ›").replaceFirst("<a", "<a rel=\"next\""))
         }
         append("</nav>")
     }

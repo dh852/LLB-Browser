@@ -142,4 +142,20 @@
     <string name="voice_speed_running">Измеряю, это займёт около минуты. Не закрывайте приложение.</string>
     <string name="voice_speed_result">Ядра: %1$d. На 10 секунд речи уходит %2$.1f с.</string>
     <string name="voice_speed_failed">Не получилось измерить. Попробуйте ещё раз.</string>
+    <string name="read_aloud">Читать вслух</string>
+    <string name="aloud_nothing">На этой странице пока нет текста для чтения.</string>
+    <string name="aloud_play">Читать дальше</string>
+    <string name="aloud_pause">Пауза</string>
+    <string name="aloud_back">Назад на 15 секунд</string>
+    <string name="aloud_forward">Вперёд на 30 секунд</string>
+    <string name="aloud_speed">Скорость чтения</string>
+    <string name="aloud_time">Место в тексте</string>
+    <string name="aloud_close">Закончить чтение</string>
+    <string name="aloud_voice">Голос: %1$s</string>
+    <string name="aloud_voice_name">Голос %1$d, %2$s</string>
+    <string name="aloud_offer">Сейчас читает голос телефона. Можно скачать живые голоса: бесплатно, около 130 МБ, потом работают без интернета.</string>
+    <string name="aloud_no_space">Не хватает места: на время установки нужно около 320 МБ.</string>
+    <string name="aloud_failed">Голос не смог прочитать этот текст. Попробуйте другой голос.</string>
+    <string name="aloud_pace">На 10 секунд речи телефону нужно %1$.1f с.</string>
+    <string name="aloud_only_phone">Для этого языка живых голосов пока нет, читает голос телефона.</string>
 </resources>

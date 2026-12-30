@@ -143,4 +143,20 @@
     <string name="voice_speed_running">Measuring, this takes about a minute. Do not close the app.</string>
     <string name="voice_speed_result">Cores: %1$d. Ten seconds of speech take %2$.1f s.</string>
     <string name="voice_speed_failed">It did not work. Try again.</string>
+    <string name="read_aloud">Read aloud</string>
+    <string name="aloud_nothing">There is no text to read on this page yet.</string>
+    <string name="aloud_play">Read on</string>
+    <string name="aloud_pause">Pause</string>
+    <string name="aloud_back">Back 15 seconds</string>
+    <string name="aloud_forward">Forward 30 seconds</string>
+    <string name="aloud_speed">Reading speed</string>
+    <string name="aloud_time">Place in the text</string>
+    <string name="aloud_close">Stop reading</string>
+    <string name="aloud_voice">Voice: %1$s</string>
+    <string name="aloud_voice_name">Voice %1$d, %2$s</string>
+    <string name="aloud_offer">Pages are read by the voice of the phone now. You can download natural voices: free, about 130 MB, then they work offline.</string>
+    <string name="aloud_no_space">Not enough space: about 320 MB is needed during installation.</string>
+    <string name="aloud_failed">The voice could not read this text. Try another voice.</string>
+    <string name="aloud_pace">Ten seconds of speech take this phone %1$.1f s.</string>
+    <string name="aloud_only_phone">There is no natural voice for this language yet, the phone reads it.</string>
 </resources>

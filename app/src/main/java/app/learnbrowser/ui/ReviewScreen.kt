@@ -74,7 +74,7 @@ fun ReviewContent(
         Arrangement.spacedBy(16.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
     ) {
         Text(card.title, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
-        BarButton(R.drawable.ic_speaker, R.string.say) { onSay(card.title) }
+        SayButton(card.title, onSay)
         if (card.sentence.isNotBlank()) {
             Text(sentenceWithWord(card, MaterialTheme.colorScheme.primary), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
         }

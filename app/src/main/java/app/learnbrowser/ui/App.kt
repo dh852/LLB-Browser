@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import app.learnbrowser.BrowserViewModel
@@ -46,7 +47,11 @@ fun AppTheme(content: @Composable () -> Unit) =
     MaterialTheme(if (isSystemInDarkTheme()) Dark else Light, content = content)
 
 @Composable
-fun App(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: () -> Unit) {
+fun App(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: () -> Unit) =
+    CompositionLocalProvider(LocalMaking provides model.making) { Screens(model, linkToOpen, onLinkOpened) }
+
+@Composable
+private fun Screens(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: () -> Unit) {
     if (model.screen == Screen.ONBOARDING) {
         OnboardingScreen(model.systemLanguage) { target, native ->
             model.chooseLanguages(target, native)

@@ -30,13 +30,18 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import app.learnbrowser.R
 import app.learnbrowser.ai.PageContext
+import app.learnbrowser.aloud.AloudPlace
+import app.learnbrowser.aloud.AloudText
 import app.learnbrowser.books.BookPages
 import app.learnbrowser.books.Place
 import app.learnbrowser.data.Downloads
 import app.learnbrowser.data.FileOffer
+import app.learnbrowser.data.Language
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -445,6 +450,40 @@ class ReaderWebView(context: Context, private val listener: Listener, private va
         return if (earlier.isEmpty()) this else copy(text = "$earlier\n$text", truncated = true)
     }
 
+    /** Prepares the page to be read aloud, from the top of the screen on. */
+    suspend fun startAloud(): AloudText? {
+        val answer = ask("startAloud()") ?: return null
+        val pieces = answer.getJSONArray("pieces")
+        val ends = answer.getJSONArray("ends")
+        return AloudText(
+            answer.optString("title"), List(pieces.length(), pieces::getString), List(ends.length(), ends::getInt).toSet(),
+            answer.optInt("first"), answer.optString("lang").substringBefore('-').lowercase().takeIf { it.isNotEmpty() }?.let(::Language),
+        )
+    }
+
+    fun showAloud(place: AloudPlace) = callReader("showAloud(${place.piece}, ${place.start}, ${place.end})")
+
+    fun stopAloud() = callReader("stopAloud()")
+
+    /**
+     * Opens the next chapter of a book that has any text and prepares it, or returns null after the last one.
+     * [onOpen] hears the address before it is opened.
+     */
+    suspend fun nextAloud(onOpen: (String) -> Unit): AloudText? {
+        while (BookPages.isBook(url)) {
+            val next = ask("nextChapter()")?.optString("href")?.takeIf(BookPages::isBook) ?: return null
+            onOpen(next)
+            loadUrl(next)
+            val text = withTimeoutOrNull(NEXT_CHAPTER_MS) {
+                while (progress < 100 || url != next || awaited != null) delay(200)
+                startAloud()
+            } ?: return null
+            // Some chapters are only a picture.
+            if (text.pieces.isNotEmpty()) return text.copy(first = 0)
+        }
+        return null
+    }
+
     fun clearHighlight() = callReader("clear()")
 
     private fun callReader(call: String) = evaluateJavascript("window.__reader && __reader.$call", null)
@@ -590,6 +629,7 @@ class ReaderWebView(context: Context, private val listener: Listener, private va
         /** Less room than this is not worth filling with the previous chapter. */
         const val MIN_EARLIER = 300
         const val SLOW_MS = 20_000L
+        const val NEXT_CHAPTER_MS = 15_000L
 
         /** How long an address without "www." may stay silent before the one with it is tried. */
         const val SWITCH_MS = 8_000L

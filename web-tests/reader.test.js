@@ -337,3 +337,34 @@ test('text that may not be selected can be selected after a touch', async () => 
   });
   assert.equal(text, 'I feel stressed today.');
 });
+
+test('the story is cut into pieces to be read aloud, without the menus around it', async () => {
+  const page = await open(`<div>Home, forums, help and other things of the site that nobody wants to hear</div><div id=story>
+    <p>She slept <b>badly</b>. Do you feel tired? “No,” he said.</p><p>${'A long part of a sentence, '.repeat(20)}and its end.</p>${paragraphs(10)}</div>`);
+  const text = await page.evaluate(() => window.__reader.startAloud());
+  assert.deepEqual(text.pieces.slice(0, 2), ['She slept badly.', 'Do you feel tired?']);
+  assert.ok(text.pieces.every((p) => p.length <= 280 && p === p.trim()));
+  assert.ok(text.pieces.some((p) => p.endsWith('and its end.')));
+  assert.equal(text.pieces.filter((p) => /number\d/.test(p)).length, 10);
+  assert.equal(text.first, 0);
+  assert.ok(text.ends.includes(text.pieces.length - 1));
+});
+
+test('reading aloud starts at the top of the screen, follows the word and does not tell AI more than was shown', async () => {
+  const page = await open(paragraphs(60));
+  await page.evaluate(() => window.scrollTo(0, document.getElementById('p20').offsetTop));
+  const text = await page.evaluate(() => window.__reader.startAloud());
+  assert.match(text.pieces[text.first], /number20 /);
+  assert.ok(!(await seen(page)).text.includes('number59'));
+  const marked = await page.evaluate((i) => {
+    window.__reader.showAloud(i, 0, 9);
+    return [...CSS.highlights.get('reader-aloud-word')].map(String).concat([...CSS.highlights.get('reader-aloud')].map(String));
+  }, 40);
+  assert.equal(marked[0], 'Paragraph');
+  assert.match(marked[1], /^Paragraph number40 .*screen\.$/);
+  await settle();
+  const y = await page.evaluate(() => document.getElementById('p40').getBoundingClientRect().top / innerHeight);
+  assert.ok(y > 0 && y < 0.72, `at ${y}`);
+  await page.evaluate(() => window.__reader.stopAloud());
+  assert.equal(await page.evaluate(() => CSS.highlights.has('reader-aloud')), false);
+});

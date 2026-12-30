@@ -63,7 +63,7 @@ fun ExplanationContent(
     Column(Modifier.imePadding().padding(horizontal = 24.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(explanation.phrase, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge)
-            BarButton(R.drawable.ic_speaker, R.string.say) { onSay(explanation.phrase) }
+            SayButton(explanation.phrase, onSay)
         }
         explanation.kind?.let {
             Text(

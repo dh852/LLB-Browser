@@ -7,6 +7,7 @@ import androidx.annotation.RawRes
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import app.learnbrowser.R
+import app.learnbrowser.aloud.SupertonicVoice
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -44,14 +45,17 @@ sealed interface PackState {
 }
 
 /**
- * The files of Kokoro, a free neural voice (Apache 2.0). They are too big to be a part of the app,
+ * The files of a free neural voice. They are too big to be a part of the app,
  * so they are loaded once from the page of sherpa-onnx, the program that runs it.
  */
-class VoicePack(private val context: Context) {
-    private val prefs = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
+class VoicePack(private val context: Context, private val kind: Kind = WORDS) {
+    /** @param space for the archive and the unpacked files together, with something to spare */
+    class Kind(val key: String, val address: String, val folder: String, val files: Set<String>, val space: Long)
+
+    private val prefs = context.getSharedPreferences(kind.key, Context.MODE_PRIVATE)
     private val manager get() = context.getSystemService(DownloadManager::class.java)
-    private val archive get() = File(context.getExternalFilesDir(null), "voice.tar.bz2")
-    val folder = File(context.noBackupFilesDir, "voice-kokoro-1.0")
+    private val archive get() = File(context.getExternalFilesDir(null), "${kind.key}.tar.bz2")
+    val folder = File(context.noBackupFilesDir, kind.folder)
 
     private var downloadId: Long
         get() = prefs.getLong("download", -1)
@@ -71,10 +75,10 @@ class VoicePack(private val context: Context) {
     fun install(): Flow<PackState> = flow {
         if (isReady) return@flow emit(PackState.Ready)
         if (!isLoading) {
-            if ((context.getExternalFilesDir(null)?.usableSpace ?: 0) < NEEDED_SPACE) return@flow emit(PackState.Failed(noSpace = true))
+            if ((context.getExternalFilesDir(null)?.usableSpace ?: 0) < kind.space) return@flow emit(PackState.Failed(noSpace = true))
             archive.delete()
             downloadId = manager.enqueue(
-                DownloadManager.Request(ADDRESS.toUri()).setTitle(context.getString(R.string.voice_download))
+                DownloadManager.Request(kind.address.toUri()).setTitle(context.getString(R.string.voice_download))
                     .setDescription(Downloads.OWN_PART)
                     .setDestinationInExternalFilesDir(context, null, archive.name),
             )
@@ -93,7 +97,7 @@ class VoicePack(private val context: Context) {
         val part = File(folder.path + ".part")
         try {
             part.deleteRecursively()
-            unpack(archive.inputStream(), archive.length(), part) { emit(PackState.Unpacking(it)) }
+            unpack(archive.inputStream(), archive.length(), part, kind.files) { emit(PackState.Unpacking(it)) }
             if (!part.renameTo(folder)) throw IOException("rename")
             clearDownload()
             emit(PackState.Ready)
@@ -131,23 +135,30 @@ class VoicePack(private val context: Context) {
         const val VOICES = "voices.bin"
         const val TOKENS = "tokens.txt"
         const val LEXICON = "lexicon-us-en.txt"
-        private val NEEDED = setOf(MODEL, VOICES, TOKENS, LEXICON)
-        private const val ADDRESS =
-            "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_0.tar.bz2"
+        private const val SITE = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models"
 
-        /** The archive and the unpacked files together, with something to spare. */
-        private const val NEEDED_SPACE = 850_000_000L
+        /** Kokoro (Apache 2.0) reads single words best, but is too slow for long texts on most phones. */
+        val WORDS = Kind(
+            "voice", "$SITE/kokoro-multi-lang-v1_0.tar.bz2", "voice-kokoro-1.0", setOf(MODEL, VOICES, TOKENS, LEXICON), 850_000_000L,
+        )
+
+        /** Supertonic 3 (OpenRAIL-M) reads pages and books. */
+        val ALOUD = Kind(
+            "voice-aloud", "$SITE/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2", "voice-supertonic-3", SupertonicVoice.FILES, 320_000_000L,
+        )
         private const val MIN_FREE = 20_000_000L
 
-        /** Takes from the archive only the files that English needs. */
-        suspend fun unpack(input: InputStream, size: Long, target: File, onPercent: suspend (Int) -> Unit) {
+        /** Takes from the archive only the [needed] files. */
+        suspend fun unpack(
+            input: InputStream, size: Long, target: File, needed: Set<String> = WORDS.files, onPercent: suspend (Int) -> Unit,
+        ) {
             target.mkdirs()
             var read = 0L
             val counted = object : FilterInputStream(input) {
                 override fun read(): Int = super.read().also { if (it >= 0) read++ }
                 override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) read += it }
             }
-            val missing = NEEDED.toMutableSet()
+            val missing = needed.toMutableSet()
             TarArchiveInputStream(BZip2CompressorInputStream(counted.buffered(1 shl 16), true)).use { tar ->
                 var shown = 0
                 val buffer = ByteArray(1 shl 16)

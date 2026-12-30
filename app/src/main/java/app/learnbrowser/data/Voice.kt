@@ -10,6 +10,12 @@ import java.util.Locale
 interface Voice {
     fun say(text: String, language: Language)
 
+    /** The text that was asked for and is not heard yet. Can be observed by the screen. */
+    val making: String? get() = null
+
+    /** The reader is about to look up words. */
+    fun warmUp(language: Language) = Unit
+
     /** The reader sees this text and may ask to say it. */
     fun prepare(text: String, language: Language) = Unit
 

@@ -1,5 +1,6 @@
 package app.learnbrowser.data
 
+import android.app.ActivityManager
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
@@ -7,6 +8,9 @@ import android.media.AudioTrack
 import android.media.MediaPlayer
 import android.util.Log
 import android.util.LruCache
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.k2fsa.sherpa.onnx.GenerationConfig
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
@@ -96,11 +100,18 @@ class NaturalVoice(
     private val start: () -> Speaking,
     private val play: (Speech) -> Unit = SpeechPlayer()::play,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1)),
+    private val saved: SoundCache? = null,
+    /** Phones with little memory start the voice only when a word is looked up. */
+    private val canWarmUp: Boolean = true,
 ) : Voice {
     constructor(context: Context, settings: Settings, pack: VoicePack) : this(
         settings::speaker, pack::isReady, PhoneVoice(context), { KokoroSpeaking(context, pack.folder) },
+        saved = SoundCache(File(context.cacheDir, "words")),
+        canWarmUp = !context.getSystemService(ActivityManager::class.java).isLowRamDevice,
     )
 
+    override var making by mutableStateOf<String?>(null)
+        private set
     private var speaking: Speaking? = null
     private val said = LruCache<Pair<String, Speaker>, Speech>(40)
     private var saying: Job? = null
@@ -110,10 +121,19 @@ class NaturalVoice(
     override fun say(text: String, language: Language) {
         val speaker = speakerFor(language) ?: return phone.say(text, language)
         saying?.cancel()
+        making = text
         saying = scope.launch {
             val speech = speech(text, language, speaker)
-            withContext(Dispatchers.Main) { if (speech != null) play(speech) else phone.say(text, language) }
+            withContext(Dispatchers.Main) {
+                making = null
+                if (speech != null) play(speech) else phone.say(text, language)
+            }
         }
+    }
+
+    override fun warmUp(language: Language) {
+        if (!canWarmUp || speakerFor(language) == null) return
+        scope.launch { withEngine { } }
     }
 
     /** Makes the sound beforehand, so that it comes at once when asked for. */
@@ -129,6 +149,7 @@ class NaturalVoice(
 
     override fun sayByPhone(text: String, language: Language) {
         saying?.cancel()
+        making = null
         phone.say(text, language)
     }
 
@@ -136,11 +157,21 @@ class NaturalVoice(
 
     private fun speech(text: String, language: Language, speaker: Speaker): Speech? {
         val key = text to speaker
-        said[key]?.let { return it }
+        (said[key] ?: saved?.get(text, speaker))?.let {
+            said.put(key, it)
+            return it
+        }
+        return withEngine { it.speak(PhoneVoice.spoken(text, language), speaker) }?.also {
+            said.put(key, it)
+            saved?.put(text, speaker, it)
+        }
+    }
+
+    /** Null when the engine is broken. */
+    private fun <T> withEngine(work: (Speaking) -> T): T? {
         resting?.cancel()
         return try {
-            val engine = speaking ?: start().also { speaking = it }
-            engine.speak(PhoneVoice.spoken(text, language), speaker)?.also { said.put(key, it) }
+            work(speaking ?: start().also { speaking = it })
         } catch (e: IOException) {
             failed(e)
         } catch (e: RuntimeException) {
@@ -156,7 +187,7 @@ class NaturalVoice(
         }
     }
 
-    private fun failed(e: Throwable): Speech? {
+    private fun failed(e: Throwable): Nothing? {
         Log.w("NaturalVoice", e)
         return null
     }
@@ -173,7 +204,7 @@ class NaturalVoice(
 
     private companion object {
         const val PREPARE_AFTER_MS = 400L
-        const val REST_AFTER_MS = 3 * 60_000L
+        const val REST_AFTER_MS = 5 * 60_000L
     }
 }
 

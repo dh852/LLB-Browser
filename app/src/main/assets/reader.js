@@ -3,7 +3,7 @@
  *   - which word is under this point (tap on Android, hover on desktop)
  *   - what is selected
  *   - which text of the page the user has already seen
- * It also marks the words the user is learning.
+ * It also marks the words the user is learning, and shows the place in the text that is being read aloud.
  *
  * The core has no Android dependency, so the desktop version can reuse it as is.
  * The app only ever calls in; the page has no way to call the app.
@@ -127,8 +127,9 @@
   /**
    * Seen text under `root` as one string, with a map back to the text nodes.
    * Characters are replaced one for one, so offsets stay valid.
+   * With `whole` also what was not seen yet: only for reading aloud, never for AI.
    */
-  function flatten(root, pass) {
+  function flatten(root, pass, whole) {
     // Pieces are joined once at the end: a whole novel on one page must stay fast.
     const pieces = [];
     const parts = [];
@@ -136,7 +137,7 @@
     let last = '';
     const add = (s) => { pieces.push(s); size += s.length; last = s[s.length - 1]; };
     eachTextNode(root, (node) => {
-      const end = seenEnd(node, pass);
+      const end = !whole ? seenEnd(node, pass) : pass.styleOf(node.parentElement).visible ? node.data.length : 0;
       if (!end) {
         if (!node.data.trim() && size && !/\s/.test(last)) add(' ');
         return;
@@ -249,7 +250,9 @@
   const STYLES = `
     ::highlight(reader-learning-on-light){color:#b84300;text-shadow:.5px 0 #b84300,-.2px 0 #b84300}
     ::highlight(reader-learning-on-dark){color:#ffa033;text-shadow:.5px 0 #ffa033,-.2px 0 #ffa033}
-    ::highlight(reader-word){background-color:rgba(150,110,200,.45)}`;
+    ::highlight(reader-word){background-color:rgba(150,110,200,.45)}
+    ::highlight(reader-aloud){background-color:rgba(150,110,200,.22)}
+    ::highlight(reader-aloud-word){background-color:rgba(150,110,200,.6)}`;
   let highlightReady = false;
   function setHighlight(name, ranges) {
     if (!window.CSS || !CSS.highlights || !window.Highlight) return;
@@ -262,6 +265,7 @@
     if (!ranges.length) { CSS.highlights.delete(name); return; }
     const marks = new Highlight();
     for (const r of ranges) marks.add(r);
+    if (name === 'reader-aloud-word') marks.priority = 1;
     CSS.highlights.set(name, marks);
   }
   const highlight = (range) => setHighlight('reader-word', range ? [range] : []);
@@ -524,6 +528,137 @@
     }, () => {}, pass);
   }
 
+  /** The text that is being read aloud, cut into pieces of a sentence or a part of one. */
+  let aloud = null;
+  /** The reader moved the page a moment ago, so it is not pulled back at once. */
+  let touchedAt = 0;
+  document.addEventListener('touchmove', () => { touchedAt = Date.now(); }, { capture: true, passive: true });
+
+  /** The part of the page with the story: menus, comments and lists of links around it are not read. */
+  function storyRoot(pass) {
+    const scores = new Map();
+    let all = 0;
+    const count = (el, n) => { if (el && el !== document.documentElement) scores.set(el, (scores.get(el) || 0) + n); };
+    const byBlock = new Map();
+    eachTextNode(document.body, (node) => {
+      const n = node.data.trim().length;
+      if (!n || !pass.styleOf(node.parentElement).visible || node.parentElement.closest('a')) return;
+      const block = blockOf(node, pass);
+      byBlock.set(block, (byBlock.get(block) || 0) + n);
+    }, () => {}, pass);
+    for (const [block, n] of byBlock) {
+      all += n;
+      if (n < 40) continue;
+      // Some sites put the whole text into one block with line breaks.
+      count(block, n);
+      if (block !== document.body) count(block.parentElement, n);
+    }
+    const best = [...scores].sort((a, b) => b[1] - a[1])[0];
+    return best && best[1] > all / 2 ? best[0] : document.body;
+  }
+
+  const MAX_PIECE = 280;
+  /** Cuts one paragraph into pieces that are short enough to be made into sound quickly. */
+  function cut(text, from, to, lang, add) {
+    const sentences = [];
+    if (window.Intl && Intl.Segmenter) {
+      let segmenter;
+      try { segmenter = new Intl.Segmenter(lang || undefined, { granularity: 'sentence' }); } catch (e) {
+        segmenter = new Intl.Segmenter(undefined, { granularity: 'sentence' });
+      }
+      for (const s of segmenter.segment(text.slice(from, to))) sentences.push([from + s.index, from + s.index + s.segment.length]);
+    } else {
+      let start = from;
+      for (const m of text.slice(from, to).matchAll(/[.!?…]+["'”’»)]*\s+/g)) {
+        sentences.push([start, from + m.index + m[0].length]);
+        start = from + m.index + m[0].length;
+      }
+      if (start < to) sentences.push([start, to]);
+    }
+    for (let [a, b] of sentences) {
+      while (b - a > MAX_PIECE) {
+        const part = text.slice(a, a + MAX_PIECE);
+        const at = Math.max(...[...part.matchAll(/[,;:—–]\s/g)].map((m) => m.index + 1).filter((i) => i > MAX_PIECE / 3), -1);
+        const end = at > 0 ? at : part.lastIndexOf(' ') > 0 ? part.lastIndexOf(' ') : MAX_PIECE;
+        add(a, a + end);
+        a += end;
+      }
+      add(a, b);
+    }
+  }
+
+  /** Prepares the page to be read aloud. `first` is the piece at the top of the screen. */
+  function startAloud() {
+    if (!document.body) return null;
+    const pass = newPass();
+    const flat = flatten(storyRoot(pass), pass, true);
+    const lang = document.documentElement.lang || '';
+    const pieces = [];
+    const add = (a, b) => {
+      while (a < b && /\s/.test(flat.text[a])) a++;
+      while (b > a && /\s/.test(flat.text[b - 1])) b--;
+      if (/[\p{L}\p{N}]/u.test(flat.text.slice(a, b))) pieces.push({ start: a, end: b });
+    };
+    const ends = [];
+    let from = 0;
+    while (from < flat.text.length) {
+      let to = flat.text.indexOf('\n', from);
+      if (to < 0) to = flat.text.length;
+      cut(flat.text, from, to, lang, add);
+      if (pieces.length) ends.push(pieces.length - 1);
+      from = to + 1;
+    }
+    aloud = { flat, pieces };
+    const top = viewport().top;
+    // Pieces go down the page, so the first one on the screen is found by halving.
+    let lo = 0;
+    let hi = pieces.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      const range = toRange(flat, pieces[mid].start, pieces[mid].end);
+      if (range && range.getBoundingClientRect().bottom > top + 4) hi = mid; else lo = mid + 1;
+    }
+    return {
+      title: document.title, lang,
+      pieces: pieces.map((p) => flat.text.slice(p.start, p.end)),
+      ends: [...new Set(ends)],
+      first: Math.min(lo, Math.max(0, pieces.length - 1)),
+    };
+  }
+
+  /** Marks a piece and in it the word from `a` to `b`, and keeps them on the screen. */
+  function showAloud(index, a, b) {
+    const piece = aloud && aloud.pieces[index];
+    if (!piece) return;
+    const whole = toRange(aloud.flat, piece.start, piece.end);
+    const word = b > a ? toRange(aloud.flat, piece.start + a, piece.start + b) : null;
+    setHighlight('reader-aloud', whole ? [whole] : []);
+    setHighlight('reader-aloud-word', word ? [word] : []);
+    const r = (word || whole) && (word || whole).getBoundingClientRect();
+    if (!r || !r.height || Date.now() - touchedAt < 4000) return;
+    const v = viewport();
+    const y = (r.top - v.top) / v.height;
+    if (y > 0.1 && y < 0.72) return;
+    const parent = (word || whole).startContainer.parentElement;
+    let box = parent;
+    while (box && box !== document.body && box !== document.documentElement
+      && !(/(auto|scroll)/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight)) box = box.parentElement;
+    const inPage = !box || box === document.body || box === document.documentElement;
+    (inPage ? window : box).scrollBy({ top: r.top - v.top - v.height * 0.25, behavior: document.hidden ? 'auto' : 'smooth' });
+  }
+
+  function stopAloud() {
+    aloud = null;
+    setHighlight('reader-aloud', []);
+    setHighlight('reader-aloud-word', []);
+  }
+
+  /** Address of the next chapter of a book, or null. */
+  function nextChapter() {
+    const link = document.querySelector('a[data-reader-link][rel=next]');
+    return link ? { href: link.href } : null;
+  }
+
   let timer = 0;
   function onMove() {
     clearTimeout(timer);
@@ -538,6 +673,7 @@
   Object.defineProperty(window, '__reader', {
     value: Object.freeze({
       wordAt, selection, seenText, seenAround, setLearning, uncover, linkAt,
+      startAloud, showAloud, stopAloud, nextChapter,
       clear: () => highlight(null),
       deselect: () => window.getSelection().removeAllRanges(),
     }),
