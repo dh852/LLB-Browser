@@ -9,7 +9,17 @@ $Local = "http://127.0.0.1:$Port"
 # Должно совпадать с CONTEXT_TOKENS в приложении, иначе модель загрузится второй раз.
 $ContextTokens = 16384
 
-# Доступ вне дома: программа и её данные (вход в Tailscale, ключ для телефона).
+# Голос для чтения. Слова и имена, которых нет в его словаре, лежат в words и приходят вместе с архивом.
+$Voice = Join-Path $Root 'voice'
+$Words = Join-Path $Root 'words'
+$VoiceFiles = 'model.onnx', 'voices.bin', 'tokens.txt', 'lexicon-us-en.txt'
+$VoiceLibraries = 'onnxruntime.dll', 'sherpa-onnx-c-api.dll'
+
+function Test-Voice($files = ($VoiceFiles + $VoiceLibraries)) {
+    return -not ($files | Where-Object { -not (Test-Path (Join-Path $Voice $_)) })
+}
+
+# Голос и доступ вне дома: программа и её данные (вход в Tailscale, ключ для телефона).
 $Gate = Join-Path $Root 'llb-gate.exe'
 $GateData = Join-Path $Root 'data\away'
 # Должен совпадать с homePort в gate/main.go и PAIR_PORT в приложении.
@@ -70,7 +80,7 @@ function Start-Server {
     Stop-WithMessage "Ollama не запустилась. Подробности в файле $Root\data\server.log"
 }
 
-# Разрешения брандмауэра: для модели и для программы, которая передаёт телефону ключ. Оба только для домашней сети.
+# Разрешения брандмауэра: для модели и для программы, которая передаёт телефону голос и ключ. Оба только для домашней сети.
 $ModelRule = @{ Name = 'Learn Language Browser AI'; Program = $Ollama; Port = $Port }
 $GateRule = @{ Name = 'Learn Language Browser away'; Program = $Gate; Port = $GatePort }
 

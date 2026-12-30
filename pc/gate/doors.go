@@ -21,9 +21,9 @@ const (
 	maxParallel = 8
 )
 
-// Вход из интернета. Без ключа не отвечает ничего полезного, с ключом пускает только к двум адресам Ollama:
+// Вход из интернета. Без ключа не отвечает ничего полезного, с ключом пускает только к голосу и к двум адресам Ollama:
 // остальные умеют удалять и скачивать модели.
-func internetDoor(access *access, ollama *url.URL) http.Handler {
+func internetDoor(access *access, ollama *url.URL, voice *speech) http.Handler {
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(ollama)
@@ -42,7 +42,7 @@ func internetDoor(access *access, ollama *url.URL) http.Handler {
 			return
 		}
 		switch r.Method + " " + r.URL.Path {
-		case "GET /api/tags", "POST /api/chat":
+		case "GET /api/tags", "POST /api/chat", "GET /speech", "POST /speech":
 		default:
 			w.WriteHeader(http.StatusForbidden)
 			return
@@ -52,6 +52,10 @@ func internetDoor(access *access, ollama *url.URL) http.Handler {
 			defer func() { <-places }()
 		default:
 			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		if r.URL.Path == "/speech" {
+			voice.ServeHTTP(w, r)
 			return
 		}
 		// Срок нужен только на приём вопроса: ответ модели может идти минутами.
@@ -75,7 +79,8 @@ func internetDoor(access *access, ollama *url.URL) http.Handler {
 
 // Вход из домашней сети. Только здесь телефон получает адрес и ключ.
 type homeDoor struct {
-	access  *access
+	access  *access // Нет, пока доступ вне дома не настроен.
+	speech  *speech
 	address atomic.Pointer[string]
 }
 
@@ -84,8 +89,15 @@ func (d *homeDoor) SetAddress(address string) { d.address.Store(&address) }
 func (d *homeDoor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Сайт, открытый в браузере дома, не может ни послать этот заголовок, ни обратиться сюда по имени вместо чисел.
 	phone := r.Header.Get("X-LLB-Phone")
-	if r.Method != http.MethodGet || r.URL.Path != "/pair" || len(phone) < 16 || len(phone) > 64 ||
-		!isHomeAddress(r.RemoteAddr) || !isHomeAddress(r.Host) {
+	if len(phone) < 16 || len(phone) > 64 || !isHomeAddress(r.RemoteAddr) || !isHomeAddress(r.Host) {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	if r.URL.Path == "/speech" {
+		d.speech.ServeHTTP(w, r)
+		return
+	}
+	if r.Method != http.MethodGet || r.URL.Path != "/pair" || d.access == nil {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}

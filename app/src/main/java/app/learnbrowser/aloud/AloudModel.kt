@@ -6,9 +6,11 @@ import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.learnbrowser.ai.ComputerVoice
 import app.learnbrowser.data.Language
 import app.learnbrowser.data.PackState
 import app.learnbrowser.data.Settings
+import app.learnbrowser.data.Speaker
 import app.learnbrowser.data.VoicePack
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -36,6 +38,7 @@ class AloudModel(
     private val scope: CoroutineScope,
     private val settings: Settings,
     private val pack: VoicePack,
+    private val computer: ComputerVoice?,
     private val likely: () -> List<Language>,
 ) {
     private val maker = Dispatchers.Default.limitedParallelism(1)
@@ -63,6 +66,11 @@ class AloudModel(
     var pace by mutableStateOf<Float?>(null)
         private set
 
+    /** Why another voice than the chosen one is reading, or null. */
+    var reserve by mutableStateOf<ComputerVoice.Problem?>(null)
+        private set
+    val hasComputer get() = computer?.isKnown == true
+
     private val reader = ReadAloud(
         scope, maker, PhoneOutput, ::make, onPlace = { page?.show(it) }, more = { page?.next() },
     )
@@ -78,6 +86,7 @@ class AloudModel(
         language = languageOf(sample, text.language, likely())
         voice = settings.aloudVoice(language)
         held = false
+        reserve = null
         reader.start(text.copy(language = language), speed)
         AloudService.start(context, reader)
     }
@@ -107,6 +116,7 @@ class AloudModel(
     fun chooseVoice(value: Int) {
         voice = value
         settings.setAloudVoice(language, value)
+        reserve = null
         reader.voiceChanged()
     }
 
@@ -155,7 +165,11 @@ class AloudModel(
     /** On the thread of [maker]. */
     private suspend fun make(text: String, textLanguage: Language?): Sound? = try {
         val language = languageOf(text, textLanguage, likely())
-        val chosen = settings.aloudVoice(language)
+        var chosen = settings.aloudVoice(language)
+        if (chosen >= Settings.ON_COMPUTER) {
+            readByComputer(text, chosen - Settings.ON_COMPUTER)?.let { return it }
+            chosen = SupertonicVoice.voicesFor(language).first()
+        }
         (if (chosen >= 0 && pack.isReady) makeNatural(text, language, chosen) else null) ?: phone.make(text, language, 0)
     } catch (e: CancellationException) {
         throw e
@@ -163,6 +177,13 @@ class AloudModel(
         failed(e)
     } catch (e: LinkageError) {
         failed(e)
+    }
+
+    private suspend fun readByComputer(text: String, speaker: Int): Sound? {
+        val found = computer?.speak(text, Speaker.entries[speaker].id)
+        val problem = if (found == null) computer?.problem else null
+        withContext(Dispatchers.Main) { reserve = problem }
+        return found?.let { Sound(it.samples, it.rate, guessMarks(text, it.samples.size)) }
     }
 
     private suspend fun makeNatural(text: String, language: Language, voice: Int): Sound? {

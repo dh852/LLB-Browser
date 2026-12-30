@@ -16,6 +16,7 @@ import app.learnbrowser.ai.AiService
 import app.learnbrowser.ai.ChatMessage
 import app.learnbrowser.ai.Computer
 import app.learnbrowser.ai.ComputerAiService
+import app.learnbrowser.ai.ComputerVoice
 import app.learnbrowser.ai.LanguagePair
 import app.learnbrowser.ai.PageContext
 import app.learnbrowser.ai.WordKind
@@ -113,6 +114,7 @@ class BrowserViewModel(
     private val voice: Voice = PhoneVoice(application),
     private val voicePack: VoicePack = VoicePack(application),
     private val aloudPack: VoicePack = VoicePack(application, VoicePack.ALOUD),
+    private val computerVoice: ComputerVoice? = null,
     private val downloads: Downloads = Downloads(application),
     val bookPages: BookPages = BookPages(application, BookStore(application)),
     private val io: CoroutineDispatcher = Dispatchers.IO,
@@ -127,12 +129,14 @@ class BrowserViewModel(
             settings::computer, onMoved = { settings.computer = it },
             away = settings::away, onAway = { settings.away = it }, phoneId = settings::phoneId,
         ),
-        VoicePack(application),
+        VoicePack(application), ComputerVoice(settings::computer, settings::away, settings::phoneId),
     )
 
-    private constructor(application: Application, settings: Settings, computers: ComputerAiService, pack: VoicePack) : this(
+    private constructor(
+        application: Application, settings: Settings, computers: ComputerAiService, pack: VoicePack, computerVoice: ComputerVoice,
+    ) : this(
         application, settings, WordStore(application), MlKitTranslator(), ai = computers, computers = computers,
-        voice = NaturalVoice(application, settings, pack), voicePack = pack,
+        voice = NaturalVoice(application, settings, pack, computerVoice), voicePack = pack, computerVoice = computerVoice,
     )
 
     var screen by mutableStateOf(if (settings.target == null) Screen.ONBOARDING else Screen.BROWSER)
@@ -192,7 +196,7 @@ class BrowserViewModel(
     }
 
     /** Reads pages and books aloud. */
-    val aloud = AloudModel(application, viewModelScope, settings, aloudPack) { listOfNotNull(languages?.target, languages?.native) }
+    val aloud = AloudModel(application, viewModelScope, settings, aloudPack, computerVoice) { listOfNotNull(languages?.target, languages?.native) }
 
     private var lookup: Lookup? = null
     private var wordJob: Job? = null
@@ -219,6 +223,9 @@ class BrowserViewModel(
         private set
     /** The computer can also be asked away from home. */
     var worksAway by mutableStateOf(settings.away != null)
+        private set
+    /** The computer can read with the natural voices, so the phone does not need to have them. */
+    var computerSpeaks by mutableStateOf(false)
         private set
     var search by mutableStateOf(ComputerSearch.IDLE)
         private set
@@ -275,6 +282,7 @@ class BrowserViewModel(
         search = ComputerSearch.IDLE
         val address = computer?.address ?: return
         worksAway = settings.away != null
+        viewModelScope.launch { computerSpeaks = computerVoice?.check() == true }
         viewModelScope.launch {
             val found = computers?.models(address)
             models = found.orEmpty()

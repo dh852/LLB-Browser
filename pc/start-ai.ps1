@@ -33,15 +33,20 @@ if (-not (Test-PhoneAllowed)) {
 }
 Write-Host "В приложении: Настройки, «Найти компьютер». Если не найдёт, введите адрес $address"
 
-# Доступ вне дома, если он настроен через away.bat. Без него ИИ работает в домашней сети.
+# Голос и доступ вне дома, если он настроен через away.bat.
 $gateProcess = $null
-if ((Test-Path $Gate) -and (Test-Path (Join-Path $GateData 'access.json'))) {
-    Write-Host ''
-    Write-Host 'Вне дома: подключаюсь к интернету...'
+$speaks = Test-Voice
+$away = Test-Path (Join-Path $GateData 'access.json')
+Write-Host ''
+if (-not $speaks) { Write-Host 'Голоса для чтения пока нет. Чтобы он появился, запустите install.bat.' }
+if ((Test-Path $Gate) -and ($speaks -or $away)) {
+    if ($speaks) { Write-Host 'Загружаю голос для чтения...' }
+    if ($away) { Write-Host 'Вне дома: подключаюсь к интернету...' }
+    New-Item -ItemType Directory -Force -Path $GateData | Out-Null
     try {
-        $gateProcess = Start-Process -FilePath $Gate -ArgumentList 'run', "`"$GateData`"" -NoNewWindow -PassThru
+        $gateProcess = Start-Process -FilePath $Gate -ArgumentList 'run', "`"$GateData`"", "`"$Voice`"", "`"$Words`"" -NoNewWindow -PassThru
     } catch {
-        Write-Host "Доступ вне дома не запустился: $($_.Exception.Message)" -ForegroundColor Yellow
+        Write-Host "Программа для голоса и доступа вне дома не запустилась: $($_.Exception.Message)" -ForegroundColor Yellow
     }
 }
 try {

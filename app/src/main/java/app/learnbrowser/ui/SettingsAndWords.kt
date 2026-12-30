@@ -77,7 +77,7 @@ fun SettingsScreen(model: BrowserViewModel, onBack: () -> Unit) = SubScreen(stri
             model.computer, model.models, model.search, model.worksAway,
             model::findComputer, model::connectTo, model::chooseModel, model::forgetComputer,
         )
-        VoiceSection(model.speaker, model.packState, model::chooseSpeaker, model::listenTo, model::installVoice, model::removeVoice) {
+        VoiceSection(model.speaker, model.packState, model::chooseSpeaker, model::listenTo, model::installVoice, model::removeVoice, model.computerSpeaks) {
             VoiceSpeedCheck(model.voiceSpeed, model.measuringVoice, model::checkVoiceSpeed)
         }
     }

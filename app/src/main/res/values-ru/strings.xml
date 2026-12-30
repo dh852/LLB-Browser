@@ -158,4 +158,9 @@
     <string name="aloud_failed">Голос не смог прочитать этот текст. Попробуйте другой голос.</string>
     <string name="aloud_pace">На 10 секунд речи телефону нужно %1$.1f с.</string>
     <string name="aloud_only_phone">Для этого языка живых голосов пока нет, читает голос телефона.</string>
+    <string name="voice_on_computer">Эти голоса работают и через компьютер с ИИ, пока он включён. Так быстрее.</string>
+    <string name="aloud_computer_off">Компьютер не отвечает, читает запасной голос.</string>
+    <string name="aloud_computer_no_voice">На компьютере пока нет голоса, читает запасной. Скачайте новый архив для компьютера и запустите install.bat.</string>
+    <string name="aloud_computer_note">Голоса на компьютере звучат лучше, но он должен быть включён. Без него читает запасной голос телефона.</string>
+    <string name="aloud_computer_voice">%1$s, %2$s, на компьютере</string>
 </resources>

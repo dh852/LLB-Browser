@@ -51,9 +51,14 @@ class Settings(context: Context) {
         get() = prefs.getFloat("aloud_speed", 1f)
         set(value) = prefs.edit { putFloat("aloud_speed", value) }
 
-    /** The number of the natural voice that reads pages in this language, or -1 for the voice of the phone. */
-    fun aloudVoice(language: Language) =
-        prefs.getInt("aloud_voice_${language.code}", SupertonicVoice.voicesFor(language).first())
+    /**
+     * The number of the natural voice that reads pages in this language, or -1 for the voice of the phone.
+     * From [ON_COMPUTER] on they are the [Speaker]s, whose sound the computer makes.
+     */
+    fun aloudVoice(language: Language) = prefs.getInt(
+        "aloud_voice_${language.code}",
+        if (language.code == "en" && computer != null) ON_COMPUTER else SupertonicVoice.voicesFor(language).first(),
+    )
     fun setAloudVoice(language: Language, voice: Int) = prefs.edit { putInt("aloud_voice_${language.code}", voice) }
 
     /** The way to the computer from outside the home network, or null while the computer has not given it. */
@@ -79,4 +84,8 @@ class Settings(context: Context) {
             putString("computer_address", value?.address)
             putString("computer_model", value?.model)
         }
+
+    companion object {
+        const val ON_COMPUTER = 100
+    }
 }

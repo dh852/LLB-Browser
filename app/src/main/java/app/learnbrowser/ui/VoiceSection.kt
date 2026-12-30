@@ -36,12 +36,14 @@ fun VoiceSection(
     onListen: (Speaker?) -> Unit,
     onInstall: () -> Unit,
     onRemove: () -> Unit,
+    computerSpeaks: Boolean = false,
     speedCheck: @Composable () -> Unit = {},
 ) {
     // Nothing to choose from on such a phone.
-    if (pack == PackState.Unsupported) return
+    if (pack == PackState.Unsupported && !computerSpeaks) return
     Text(stringResource(R.string.voice), style = MaterialTheme.typography.titleMedium)
-    val isReady = pack == PackState.Ready
+    val isReady = pack == PackState.Ready || computerSpeaks
+    if (computerSpeaks) Text(stringResource(R.string.voice_on_computer), style = MaterialTheme.typography.bodyMedium)
     if (!isReady) Text(stringResource(R.string.voice_offer), style = MaterialTheme.typography.bodyMedium)
     Text(stringResource(if (isReady) R.string.voice_choose else R.string.voice_try), style = MaterialTheme.typography.bodyMedium)
     // The samples are a part of the app, so all speakers can be heard before the download, but not chosen.
@@ -59,6 +61,7 @@ fun VoiceSection(
         }
         is PackState.Loading -> Progress(stringResource(R.string.voice_loading, pack.percent), pack.percent, onRemove)
         is PackState.Unpacking -> Progress(stringResource(R.string.voice_unpacking, pack.percent), pack.percent, null)
+        PackState.Unsupported -> Unit
         else -> {
             if (pack is PackState.Failed) {
                 Text(

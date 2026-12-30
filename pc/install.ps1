@@ -1,4 +1,4 @@
-﻿# Ставит Ollama и языковую модель в папку, где лежит этот файл.
+﻿# Ставит Ollama, языковую модель и голос для чтения в папку, где лежит этот файл.
 param([string]$Model = 'gemma4:12b')
 . (Join-Path $PSScriptRoot 'common.ps1')
 
@@ -27,6 +27,8 @@ function Assert-GoodFolder {
         $partial = Get-ChildItem (Join-Path $Root 'models\blobs') -Filter '*-partial' -ErrorAction SilentlyContinue
         $need -= [Math]::Min(8GB, [double]($partial | Measure-Object Length -Sum).Sum)
     }
+    # Голос занимает 0,4 ГБ, и ещё столько же, пока распаковывается.
+    if (-not (Test-Voice)) { $need += 1GB }
     try { $drive = [IO.DriveInfo]::new($Root); $free = $drive.AvailableFreeSpace } catch { return }
     if ($free -lt $need) {
         $text = 'На диске {0} свободно {1:0.0} ГБ, а нужно {2:0.0} ГБ.' -f $drive.Name, ($free / 1GB), ($need / 1GB)
@@ -35,13 +37,18 @@ function Assert-GoodFolder {
 }
 Assert-GoodFolder
 
-Write-Host '1/3. Разрешаю телефону подключаться к этому компьютеру.' -ForegroundColor Cyan
+Write-Host '1/4. Разрешаю телефону подключаться к этому компьютеру.' -ForegroundColor Cyan
 $allowed = Allow-Phone
+if (Test-Path $Gate) {
+    # Без этого Windows может спрашивать про файл из интернета при каждом запуске.
+    Unblock-File $Gate -ErrorAction SilentlyContinue
+    $allowed = (Allow-Phone $GateRule) -and $allowed
+}
 Use-FoldersHere
 
 if (-not (Test-Path $Ollama)) {
     $zip = Join-Path $Root 'data\ollama.zip'
-    Write-Host '2/3. Скачиваю Ollama, около 1,8 ГБ...' -ForegroundColor Cyan
+    Write-Host '2/4. Скачиваю Ollama, около 1,8 ГБ...' -ForegroundColor Cyan
     & curl.exe -fL --retry 5 -C - -o $zip 'https://github.com/ollama/ollama/releases/latest/download/ollama-windows-amd64.zip'
     if ($LASTEXITCODE -ne 0) { Stop-WithMessage 'Не удалось скачать. Проверьте интернет и запустите install.bat ещё раз: загрузка продолжится.' }
     Write-Host 'Распаковываю...'
@@ -54,10 +61,10 @@ if (-not (Test-Path $Ollama)) {
     }
     Remove-Item $zip
 } else {
-    Write-Host '2/3. Ollama уже установлена.' -ForegroundColor Cyan
+    Write-Host '2/4. Ollama уже установлена.' -ForegroundColor Cyan
 }
 
-Write-Host "3/3. Скачиваю модель $Model, около 8 ГБ..." -ForegroundColor Cyan
+Write-Host "3/4. Скачиваю модель $Model, около 8 ГБ..." -ForegroundColor Cyan
 $server = $null
 if (-not (Test-Server)) { $server = Start-Server }
 try {
@@ -68,11 +75,42 @@ try {
 }
 if (-not $pulled) { Stop-WithMessage 'Модель не скачалась. Запустите install.bat ещё раз: загрузка продолжится.' }
 
+# Возвращает $true, если всё скачалось. Без голоса остальное работает, поэтому установка из-за него не останавливается.
+function Install-VoicePart($name, $address, $files) {
+    if (Test-Voice $files) { return $true }
+    $archive = Join-Path $Root "data\$name.tar.bz2"
+    & curl.exe -fL --retry 5 -C - -o $archive $address | Out-Host
+    if ($LASTEXITCODE -ne 0) { return $false }
+    Write-Host 'Распаковываю...'
+    New-Item -ItemType Directory -Force -Path $Voice | Out-Null
+    & $Gate unpack $archive $Voice @files | Out-Host
+    $unpacked = $LASTEXITCODE -eq 0
+    # Испорченный архив тоже удаляется, чтобы в следующий раз скачаться заново.
+    Remove-Item $archive
+    return $unpacked
+}
+
+$speaks = $false
+if (Test-Voice) {
+    Write-Host '4/4. Голос для чтения уже установлен.' -ForegroundColor Cyan
+    $speaks = $true
+} elseif (-not (Test-Path $Gate)) {
+    Write-Host '4/4. Голос не установлен: рядом нет файла llb-gate.exe. Распакуйте архив ещё раз. Если файл снова пропал, его убрал антивирус.' -ForegroundColor Yellow
+} else {
+    Write-Host '4/4. Скачиваю голос для чтения, около 400 МБ...' -ForegroundColor Cyan
+    $site = 'https://github.com/k2-fsa/sherpa-onnx/releases/download'
+    # При смене версии нужно сверить kokoro.go.
+    $speaks = (Install-VoicePart 'voice' "$site/tts-models/kokoro-multi-lang-v1_0.tar.bz2" $VoiceFiles) -and
+        (Install-VoicePart 'voice-program' "$site/v2.0.4/sherpa-onnx-v2.0.4-win-x64-shared-MT-Release.tar.bz2" $VoiceLibraries)
+    if (-not $speaks) { Write-Host 'Голос не установился. Остальное работает. Чтобы попробовать снова, запустите install.bat ещё раз.' -ForegroundColor Yellow }
+}
+
 Write-Host ''
 if (-not $allowed) {
     Write-Host 'Модель установлена. Осталось разрешить телефону подключаться.' -ForegroundColor Yellow
     Restore-Folders
-    $allowed = Repeat-AllowPhone
+    $allowed = ((Test-PhoneAllowed) -or (Repeat-AllowPhone)) -and
+        (-not (Test-Path $Gate) -or (Test-PhoneAllowed $GateRule) -or (Repeat-AllowPhone $GateRule))
 }
 if ($allowed) {
     Write-Host 'Готово. Теперь запустите start-ai.bat.' -ForegroundColor Green

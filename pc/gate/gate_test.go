@@ -27,7 +27,7 @@ func door(t *testing.T, a *access, ollama http.HandlerFunc) *httptest.Server {
 	back := httptest.NewServer(ollama)
 	t.Cleanup(back.Close)
 	target, _ := url.Parse(back.URL)
-	front := httptest.NewServer(internetDoor(a, target))
+	front := httptest.NewServer(internetDoor(a, target, nil))
 	t.Cleanup(front.Close)
 	return front
 }
@@ -117,7 +117,7 @@ func TestAnswerComesPieceByPieceAndStopsWithThePhone(t *testing.T) {
 func TestOllamaIsOff(t *testing.T) {
 	a := newAccess(t)
 	target, _ := url.Parse("http://127.0.0.1:1")
-	front := httptest.NewServer(internetDoor(a, target))
+	front := httptest.NewServer(internetDoor(a, target, nil))
 	defer front.Close()
 	if code, _ := ask(t, "GET", front.URL+"/api/tags", "Bearer "+a.data.Key, ""); code != 502 {
 		t.Errorf("got %d", code)

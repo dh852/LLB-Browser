@@ -40,12 +40,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.learnbrowser.R
+import app.learnbrowser.ai.ComputerVoice
 import app.learnbrowser.aloud.AloudModel
 import app.learnbrowser.aloud.AloudService
 import app.learnbrowser.aloud.AloudState
 import app.learnbrowser.aloud.SupertonicVoice
 import app.learnbrowser.data.Language
 import app.learnbrowser.data.PackState
+import app.learnbrowser.data.Settings
+import app.learnbrowser.data.Speaker
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -60,14 +63,14 @@ fun AloudBar(model: AloudModel, onClose: () -> Unit) {
     model.state?.let { last = it }
     var sheet by remember { mutableStateOf<AloudSheet?>(null) }
     AloudControls(
-        last, model.speed, model::toggle, model::skip, model::goTo, { sheet = AloudSheet.SPEED }, { sheet = AloudSheet.VOICE }, onClose,
+        last, model.speed, model.reserve, model::toggle, model::skip, model::goTo, { sheet = AloudSheet.SPEED }, { sheet = AloudSheet.VOICE }, onClose,
     )
     val open = sheet ?: return
     ModalBottomSheet({ sheet = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         when (open) {
             AloudSheet.SPEED -> SpeedContent(model.speed, model::chooseSpeed)
             AloudSheet.VOICE -> AloudVoiceContent(
-                model.language, model.voice, model.packState, model.pace, model::chooseVoice, model::install, model::removePack,
+                model.language, model.voice, model.packState, model.pace, model.hasComputer, model::chooseVoice, model::install, model::removePack,
             )
         }
     }
@@ -75,12 +78,18 @@ fun AloudBar(model: AloudModel, onClose: () -> Unit) {
 
 @Composable
 fun AloudControls(
-    state: AloudState, speed: Float, onToggle: () -> Unit, onSkip: (Float) -> Unit, onGoTo: (Float) -> Unit,
+    state: AloudState, speed: Float, reserve: ComputerVoice.Problem?, onToggle: () -> Unit, onSkip: (Float) -> Unit, onGoTo: (Float) -> Unit,
     onSpeed: () -> Unit, onVoice: () -> Unit, onClose: () -> Unit,
 ) = Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
     Column(Modifier.padding(horizontal = 12.dp).padding(top = 4.dp, bottom = 6.dp)) {
         if (state.failed) {
             Text(stringResource(R.string.aloud_failed), Modifier.padding(4.dp), MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+        if (reserve != null) {
+            Text(
+                stringResource(if (reserve == ComputerVoice.Problem.OFF) R.string.aloud_computer_off else R.string.aloud_computer_no_voice),
+                Modifier.padding(4.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+            )
         }
         /** Where the finger holds the slider. */
         var held by remember { mutableStateOf<Float?>(null) }
@@ -134,7 +143,7 @@ fun SpeedContent(speed: Float, onChoose: (Float) -> Unit) =
 
 @Composable
 fun AloudVoiceContent(
-    language: Language, voice: Int, pack: PackState, pace: Float?, onChoose: (Int) -> Unit, onInstall: () -> Unit, onRemove: () -> Unit,
+    language: Language, voice: Int, pack: PackState, pace: Float?, hasComputer: Boolean, onChoose: (Int) -> Unit, onInstall: () -> Unit, onRemove: () -> Unit,
 ) = Column(
     Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).navigationBarsPadding().padding(bottom = 24.dp),
     Arrangement.spacedBy(12.dp),
@@ -142,14 +151,22 @@ fun AloudVoiceContent(
     Text(stringResource(R.string.aloud_voice, language.displayName().lowercase()), style = MaterialTheme.typography.titleMedium)
     val isReady = pack == PackState.Ready
     val hasNatural = language.code in SupertonicVoice.LANGUAGES && pack != PackState.Unsupported
-    if (!hasNatural) {
+    val onComputer = hasComputer && language.code == "en"
+    if (!hasNatural && !onComputer) {
         Text(stringResource(R.string.aloud_only_phone))
         return@Column
     }
-    if (!isReady) Text(stringResource(R.string.aloud_offer), style = MaterialTheme.typography.bodyMedium)
+    if (onComputer) Text(stringResource(R.string.aloud_computer_note), style = MaterialTheme.typography.bodyMedium)
+    if (!isReady && hasNatural) Text(stringResource(R.string.aloud_offer), style = MaterialTheme.typography.bodyMedium)
     Column {
-        VoiceChoice(stringResource(R.string.voice_phone), !isReady || voice < 0, true) { onChoose(-1) }
-        for (number in SupertonicVoice.voicesFor(language)) {
+        if (onComputer) Speaker.entries.forEachIndexed { i, speaker ->
+            val kind = stringResource(if (speaker.isWoman) R.string.voice_woman else R.string.voice_man)
+            VoiceChoice(stringResource(R.string.aloud_computer_voice, speaker.title, kind), voice == Settings.ON_COMPUTER + i, true) {
+                onChoose(Settings.ON_COMPUTER + i)
+            }
+        }
+        VoiceChoice(stringResource(R.string.voice_phone), voice < 0 || !isReady && voice < Settings.ON_COMPUTER, true) { onChoose(-1) }
+        if (hasNatural) for (number in SupertonicVoice.voicesFor(language)) {
             val kind = stringResource(if (number < SupertonicVoice.WOMEN) R.string.voice_woman else R.string.voice_man)
             VoiceChoice(stringResource(R.string.aloud_voice_name, number + 1, kind), isReady && voice == number, isReady) { onChoose(number) }
         }
@@ -159,6 +176,7 @@ fun AloudVoiceContent(
             if (pace != null) Text(stringResource(R.string.aloud_pace, pace), style = MaterialTheme.typography.bodyMedium)
             TextButton(onRemove) { Text(stringResource(R.string.voice_remove)) }
         }
+        PackState.Unsupported -> Unit
         is PackState.Loading -> Progress(stringResource(R.string.voice_loading, pack.percent), pack.percent, onRemove)
         is PackState.Unpacking -> Progress(stringResource(R.string.voice_unpacking, pack.percent), pack.percent, null)
         else -> {

@@ -11,6 +11,7 @@ import android.util.LruCache
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.learnbrowser.ai.ComputerVoice
 import com.k2fsa.sherpa.onnx.GenerationConfig
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
@@ -24,6 +25,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
@@ -103,17 +106,20 @@ class NaturalVoice(
     private val saved: SoundCache? = null,
     /** Phones with little memory start the voice only when a word is looked up. */
     private val canWarmUp: Boolean = true,
+    private val computer: ComputerVoice? = null,
 ) : Voice {
-    constructor(context: Context, settings: Settings, pack: VoicePack) : this(
+    constructor(context: Context, settings: Settings, pack: VoicePack, computer: ComputerVoice) : this(
         settings::speaker, pack::isReady, PhoneVoice(context), { KokoroSpeaking(context, pack.folder) },
         saved = SoundCache(File(context.cacheDir, "words")),
         canWarmUp = !context.getSystemService(ActivityManager::class.java).isLowRamDevice,
+        computer = computer,
     )
 
     override var making by mutableStateOf<String?>(null)
         private set
     private var speaking: Speaking? = null
     private val said = LruCache<Pair<String, Speaker>, Speech>(40)
+    private val oneAtATime = Mutex()
     private var saying: Job? = null
     private var preparing: Job? = null
     private var resting: Job? = null
@@ -133,7 +139,10 @@ class NaturalVoice(
 
     override fun warmUp(language: Language) {
         if (!canWarmUp || speakerFor(language) == null) return
-        scope.launch { withEngine { } }
+        scope.launch {
+            // While the computer reads, the memory of the phone is better left to the pages.
+            if (computer?.check() != true && isReady()) withEngine { }
+        }
     }
 
     /** Makes the sound beforehand, so that it comes at once when asked for. */
@@ -153,15 +162,28 @@ class NaturalVoice(
         phone.say(text, language)
     }
 
-    private fun speakerFor(language: Language) = if (language.code == "en" && isReady()) speaker() else null
+    private fun speakerFor(language: Language) = if (language.code == "en" && (isReady() || computer?.isKnown == true)) speaker() else null
 
-    private fun speech(text: String, language: Language, speaker: Speaker): Speech? {
+    /** One at a time: a press while the same word is being made beforehand waits for that. */
+    private suspend fun speech(text: String, language: Language, speaker: Speaker): Speech? = oneAtATime.withLock {
+        findOrMake(text, language, speaker)
+    }
+
+    private suspend fun findOrMake(text: String, language: Language, speaker: Speaker): Speech? {
         val key = text to speaker
         (said[key] ?: saved?.get(text, speaker))?.let {
             said.put(key, it)
             return it
         }
-        return withEngine { it.speak(PhoneVoice.spoken(text, language), speaker) }?.also {
+        val spoken = PhoneVoice.spoken(text, language)
+        // The computer is quicker, but nobody waits long for a word.
+        val distant = computer?.takeIf { it.isWorthAsking }?.speak(spoken, speaker.id, COMPUTER_MS)
+        val speech = when {
+            distant != null -> Speech(FloatArray(distant.samples.size) { distant.samples[it] / 32767f }, distant.rate)
+            isReady() -> withEngine { it.speak(spoken, speaker) }
+            else -> null
+        }
+        return speech?.also {
             said.put(key, it)
             saved?.put(text, speaker, it)
         }
@@ -203,6 +225,7 @@ class NaturalVoice(
     }
 
     private companion object {
+        const val COMPUTER_MS = 5_000L
         const val PREPARE_AFTER_MS = 400L
         const val REST_AFTER_MS = 5 * 60_000L
     }
