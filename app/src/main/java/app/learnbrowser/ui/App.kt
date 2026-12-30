@@ -3,6 +3,7 @@ package app.learnbrowser.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
@@ -42,6 +43,8 @@ private val Private = darkColorScheme(
 internal object Motion {
     fun <T> quick() = tween<T>(200, easing = FastOutSlowInEasing)
     fun <T> fade() = tween<T>(110)
+    /** At once, when [quick] is over. */
+    fun <T> after() = tween<T>(1, delayMillis = 200)
     /** Comes in and swings a little past its place. */
     fun <T> springIn() = spring<T>(dampingRatio = 0.55f, stiffness = 380f)
     /** Hops a little the other way and then goes. */
@@ -68,6 +71,22 @@ internal fun TabTheme(isPrivate: Boolean, content: @Composable () -> Unit) =
 fun App(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: () -> Unit) =
     CompositionLocalProvider(LocalMaking provides model.making) { Screens(model, linkToOpen, onLinkOpened) }
 
+/**
+ * Sections come from the right and leave the same way, over what does not move. The one underneath stays whole:
+ * if both were half transparent, the page of the browser would flash through them.
+ */
+internal fun sectionChange(isDeeper: Boolean) = if (isDeeper) {
+    ContentTransform(
+        slideInHorizontally(Motion.quick()) { it / 5 } + fadeIn(Motion.fade()), fadeOut(Motion.after()),
+        targetContentZIndex = 1f, sizeTransform = null,
+    )
+} else {
+    ContentTransform(
+        EnterTransition.None, slideOutHorizontally(Motion.quick()) { it / 5 } + fadeOut(Motion.fade()),
+        targetContentZIndex = -1f, sizeTransform = null,
+    )
+}
+
 @Composable
 private fun Screens(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: () -> Unit) {
     if (model.screen == Screen.ONBOARDING) {
@@ -83,17 +102,7 @@ private fun Screens(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: 
         BackHandler(model.screen != Screen.BROWSER, model::leaveSection)
         AnimatedContent(
             model.screen, Modifier.fillMaxSize(),
-            transitionSpec = {
-                // Sections come from the right and leave the same way, over the page that does not move.
-                // They fade faster than they move, so that two texts are not mixed for long.
-                val open = slideInHorizontally(Motion.quick()) { it / 5 } + fadeIn(Motion.fade())
-                val close = slideOutHorizontally(Motion.quick()) { it / 5 } + fadeOut(Motion.fade())
-                if (targetState.depth > initialState.depth) {
-                    ContentTransform(open, fadeOut(Motion.fade()), targetContentZIndex = 1f, sizeTransform = null)
-                } else {
-                    ContentTransform(fadeIn(Motion.fade()), close, targetContentZIndex = -1f, sizeTransform = null)
-                }
-            },
+            transitionSpec = { sectionChange(isDeeper = targetState.depth > initialState.depth) },
             label = "section",
         ) { screen ->
             when (screen) {

@@ -1,0 +1,6 @@
+<resources>
+    <!-- Only the window before the first frame is dark. The theme stays light, because it also decides how sites look. -->
+    <style name="Theme.App" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#141218</item>
+    </style>
+</resources>
