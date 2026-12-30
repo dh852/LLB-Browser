@@ -236,9 +236,19 @@ class ReaderWebView(context: Context, private val listener: Listener, private va
     /** The start screen is an empty page, so that it has its place in the history. */
     fun openStart() = loadUrl(START)
 
+    /** The start screen shown before the first page of the history. That page waits underneath. */
+    private var beforeFirst = false
+
     override fun loadUrl(url: String) {
+        leaveStart()
         await(url)
         super.loadUrl(url)
+    }
+
+    private fun leaveStart() {
+        if (!beforeFirst) return
+        beforeFirst = false
+        onResume()
     }
 
     override fun reload() {
@@ -246,13 +256,29 @@ class ReaderWebView(context: Context, private val listener: Listener, private va
         super.reload()
     }
 
-    override fun canGoBack() = canGoBackOrForward(historyStep(-1))
+    /** From any page there is a way back: before the first one comes the start screen. */
+    override fun canGoBack(): Boolean {
+        if (beforeFirst) return false
+        val opening = awaited?.let { it != START } ?: false
+        return opening || pageAddress().isNotEmpty() || canGoBackOrForward(historyStep(-1))
+    }
 
-    override fun canGoForward() = canGoBackOrForward(historyStep(1))
+    override fun canGoForward() = beforeFirst || canGoBackOrForward(historyStep(1))
 
-    override fun goBack() = move(historyStep(-1))
+    override fun goBack() {
+        val step = historyStep(-1)
+        if (canGoBackOrForward(step)) return move(step)
+        if (!canGoBack()) return
+        beforeFirst = true
+        stop()
+        onPause()
+    }
 
-    override fun goForward() = move(historyStep(1))
+    override fun goForward() {
+        if (!beforeFirst) return move(historyStep(1))
+        leaveStart()
+        notifyChanged()
+    }
 
     /** Stops opening the page. What was on the screen before stays there. */
     fun stop() {
@@ -343,10 +369,12 @@ class ReaderWebView(context: Context, private val listener: Listener, private va
         timer.removeCallbacks(onSilence)
     }
 
-    private fun notifyChanged() =
-        listener.onPageChanged(
-            PageState(url.orEmpty().takeUnless { it == START }.orEmpty(), title.orEmpty(), canGoBack(), canGoForward()),
-        )
+    private fun pageAddress() = url.orEmpty().takeUnless { it == START }.orEmpty()
+
+    private fun notifyChanged() = listener.onPageChanged(
+        if (beforeFirst) PageState("", "", canGoBack = false, canGoForward = true)
+        else PageState(pageAddress(), title.orEmpty(), canGoBack(), canGoForward()),
+    )
 
     /** A small picture of the upper part of what is on the screen, or null before the page is shown. */
     fun picture(): Bitmap? {
@@ -410,7 +438,7 @@ class ReaderWebView(context: Context, private val listener: Listener, private va
 
     private fun callReader(call: String) = evaluateJavascript("window.__reader && __reader.$call", null)
 
-    private suspend fun ask(call: String): JSONObject? = suspendCancellableCoroutine { continuation ->
+    private suspend fun ask(call: String): JSONObject? = if (beforeFirst) null else suspendCancellableCoroutine { continuation ->
         evaluateJavascript("window.__reader ? __reader.$call : null") { result ->
             continuation.resume(
                 if (result == null || result == "null") null else runCatching { JSONObject(result) }.getOrNull(),

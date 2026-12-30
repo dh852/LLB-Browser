@@ -13,9 +13,11 @@
         </intent>
     </queries>
 
-    <!-- A browser has to open plain http pages; the AI computer in the home network uses http too. -->
+    <!-- A browser has to open plain http pages; the AI computer in the home network uses http too.
+         With the new way of handling Back, some phones on Android 16 close the app instead of asking it. -->
     <application
         android:allowBackup="false"
+        android:enableOnBackInvokedCallback="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"

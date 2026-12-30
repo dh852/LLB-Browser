@@ -36,12 +36,12 @@ fun App(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: () -> Unit) 
     Box(Modifier.fillMaxSize()) {
         // The browser stays underneath the other screens so that the page keeps its place.
         BrowserScreen(model, linkToOpen, onLinkOpened)
-        BackHandler(model.screen != Screen.BROWSER) { model.screen = Screen.BROWSER }
+        BackHandler(model.screen != Screen.BROWSER, model::leaveSection)
         when (model.screen) {
-            Screen.SETTINGS -> SettingsScreen(model, onBack = { model.screen = Screen.BROWSER })
-            Screen.WORDS -> WordsScreen(model, onBack = { model.screen = Screen.BROWSER })
-            Screen.REVIEW -> ReviewScreen(model, onBack = { model.screen = Screen.BROWSER })
-            Screen.BOOKS -> BooksScreen(model, onBack = { model.screen = Screen.BROWSER })
+            Screen.SETTINGS -> SettingsScreen(model, onBack = model::leaveSection)
+            Screen.WORDS -> WordsScreen(model, onBack = model::leaveSection)
+            Screen.REVIEW -> ReviewScreen(model, onBack = model::leaveSection)
+            Screen.BOOKS -> BooksScreen(model, onBack = model::leaveSection)
             else -> Unit
         }
     }

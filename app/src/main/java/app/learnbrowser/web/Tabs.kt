@@ -21,7 +21,9 @@ class BrowserTab(url: String = "", title: String = "") {
 
     /** How the page looked when it was last on the screen. */
     var picture by mutableStateOf<Bitmap?>(null)
-    var canGoBack by mutableStateOf(false)
+
+    /** A page that is only being opened can also be left. */
+    var canGoBack by mutableStateOf(url.isNotEmpty())
     var canGoForward by mutableStateOf(false)
     var progress by mutableIntStateOf(100)
     var loadProblem by mutableStateOf<LoadProblem?>(null)

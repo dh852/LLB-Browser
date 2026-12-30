@@ -126,6 +126,8 @@ class BrowserViewModel(
     var review by mutableStateOf<Review?>(null)
         private set
 
+    private var reviewFromWords = false
+
     /** How many words wait to be repeated today. */
     var dueCount by mutableIntStateOf(countDue())
         private set
@@ -334,7 +336,13 @@ class BrowserViewModel(
         val target = languages?.target ?: return
         val round = words.due(target, today()).take(ROUND).shuffled()
         review = Review(round, round.size)
+        reviewFromWords = screen == Screen.WORDS
         screen = Screen.REVIEW
+    }
+
+    /** One step back from a section of the menu. */
+    fun leaveSection() {
+        if (screen == Screen.REVIEW && reviewFromWords) openWords() else screen = Screen.BROWSER
     }
 
     fun openCard() {
