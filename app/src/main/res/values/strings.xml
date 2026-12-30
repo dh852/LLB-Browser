@@ -319,4 +319,6 @@
     <string name="suggest_searches">Search suggestions</string>
     <string name="suggest_searches_note">What you type goes to Google at once. Nothing is sent from incognito tabs.</string>
     <string name="fill_in">Put into the field</string>
+    <string name="within_word">(part of %1$s)</string>
+    <string name="base_form">Base form:</string>
 </resources>

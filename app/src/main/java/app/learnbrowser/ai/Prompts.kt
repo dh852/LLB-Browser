@@ -26,13 +26,24 @@ A small grammatical word, such as a preposition, particle, article or auxiliary 
         return "<sentence>$marked</sentence>\n<word>$word</word>"
     }
 
-    fun kind(l: LanguagePair) = """
+    /** The names are asked for only when the app has none in the native language: a shorter answer comes sooner. */
+    fun kind(l: LanguagePair): String {
+        fun named(line: String) = if (PartOfSpeech.hasNames(l.native)) "" else "$line\n"
+        val n = named("\"part_of_speech_name\": the name of that part of speech in ${l.native.englishName}, in lower case.")
+        val f = named("\"form_name\": the name of that form in ${l.native.englishName}, in lower case, two or three words.")
+        val b = named("\"base_part_of_speech_name\": its name in ${l.native.englishName}, in lower case.")
+        return """
 You are a dictionary for people learning ${l.target.englishName}. The reader selected a word or phrase in a sentence; it stands in [[double brackets]].
 
-Answer in JSON with three fields:
-"dictionary_form": the selected word or phrase in its dictionary form, in ${l.target.englishName}, as the head of a dictionary entry. Keep the part of speech it has in this sentence: "united" in "a [[united]] country" stays "united", an adjective; "united" in "they [[united]] the lands" gives "unite", a verb.
-"part_of_speech": what it is in this sentence.
-"part_of_speech_name": the name of that part of speech in ${l.native.englishName}, in lower case.""".trim()
+Answer in JSON. First about the word exactly as it stands in the sentence:
+"part_of_speech": what it is in this sentence. "altering" in "a life-[[altering]] decision" is an adjective, "united" in "they [[united]] the lands" is a verb.
+$n"form": its grammatical form, one of: ${WordForm.entries.joinToString { it.code }}. "united" in "they [[united]] the lands" is past tense. Use "base form" if the word is already in its dictionary form, and "other" only for a form that is not listed.
+$f
+Then about the word it is a form of, as the head of a dictionary entry:
+"base": the infinitive for every form of a verb, also when the form is used as an adjective or a noun: "alter" for "altering", "unite" for "a [[united]] country". The singular for a plural, the plain form for "better" or "tallest". Only undo such endings: "quickly" and "reader" are entries of their own, so they stay. For a phrase, the phrase as a dictionary gives it: "give up" for "gave up".
+"base_part_of_speech": what "base" is by itself. "alter" is a verb.
+$b"base_translation": the word in "base", not the word of the sentence, in ${l.native.englishName}: for "better" translate "good", for a noun like "swimming" translate the verb "to swim". One or two words in their dictionary form, in the meaning that fits this sentence.""".trim()
+    }
 
     fun explain(l: LanguagePair) = """
 You help someone read ${l.target.englishName} in a browser for language learners. They selected a word or phrase and want to understand it here, in this text. Answer in ${l.native.englishName}.

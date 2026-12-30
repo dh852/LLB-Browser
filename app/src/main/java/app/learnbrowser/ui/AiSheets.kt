@@ -1,6 +1,5 @@
 package app.learnbrowser.ui
 
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -37,12 +37,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.learnbrowser.Answer
 import app.learnbrowser.Explanation
 import app.learnbrowser.R
 import app.learnbrowser.ai.AiException
 import app.learnbrowser.ai.ChatMessage
+import app.learnbrowser.ai.WordKind
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -66,12 +71,7 @@ fun ExplanationContent(
             Text(explanation.phrase, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge)
             SayButton(explanation.phrase, onSay)
         }
-        explanation.kind?.let {
-            Text(
-                "${it.dictionaryForm} — ${it.partOfSpeech}",
-                style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
-            )
-        }
+        explanation.kind?.let { KindOfWord(it) }
         Conversation(
             explanation.talk, explanation.answer, Modifier.weight(1f, fill = false),
             // The explanation is read from its beginning; answers to questions are followed to the end.
@@ -82,6 +82,28 @@ fun ExplanationContent(
             MessageField(R.string.explanation_hint, enabled = explanation.answer == null, onAsk)
         }
     }
+
+/** What the word is here, and below it the word it comes from, which can be another part of speech. */
+@Composable
+private fun KindOfWord(kind: WordKind) = Column(Modifier.padding(bottom = 4.dp), Arrangement.spacedBy(4.dp)) {
+    val within = kind.within?.let { " " + stringResource(R.string.within_word, it) }.orEmpty()
+    Text(
+        buildAnnotatedString {
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(kind.word) }
+            append(" — " + listOfNotNull(kind.partOfSpeech, kind.form).joinToString(", ") + within)
+        },
+        style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
+    )
+    val base = kind.base ?: return@Column
+    Text(
+        buildAnnotatedString {
+            append(stringResource(R.string.base_form) + " ")
+            withStyle(SpanStyle(MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)) { append(base.word) }
+            append(" — " + base.partOfSpeech + if (base.translation.isEmpty()) "" else ", «${base.translation}»")
+        },
+        style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
 
 @Composable
 private fun AnswerText(answer: Answer, onOpenSettings: () -> Unit, onRetry: () -> Unit) {

@@ -16,8 +16,20 @@ data class WordMeaning(
     val inText: String, val translation: String, val dictionaryForm: String = inText, val dictionaryTranslation: String = translation,
 )
 
-/** What stands under the word in the explanation: "to unite" and "глагол". */
-data class WordKind(val dictionaryForm: String, val partOfSpeech: String)
+/**
+ * What stands under the word in the explanation. The word of the text and the one it comes from can be different
+ * parts of speech, so each has its own.
+ * @param word as in the text; a verb that is in its dictionary form gets "to"
+ * @param form the grammatical form, such as "прошедшее время"
+ * @param within the longer word it is a part of: "life-altering"
+ * @param base null when the word is in its dictionary form already
+ */
+data class WordKind(
+    val word: String, val partOfSpeech: String, val form: String? = null, val within: String? = null, val base: BaseForm? = null,
+)
+
+/** "to alter", "глагол" and "изменять". */
+data class BaseForm(val word: String, val partOfSpeech: String, val translation: String)
 
 data class ChatMessage(val fromUser: Boolean, val text: String)
 

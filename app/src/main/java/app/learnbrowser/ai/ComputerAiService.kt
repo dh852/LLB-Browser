@@ -90,8 +90,8 @@ class ComputerAiService(
     override suspend fun wordKind(phrase: String, sentence: String, languages: LanguagePair): WordKind? {
         val messages = JSONArray().system(Prompts.kind(languages))
             .user(Prompts.wordRequest(phrase, sentence, sentence.indexOf(phrase)))
-        val answer = askAnywhere(messages, KIND_FORMAT, search = true).fold("") { all, piece -> all + piece }
-        return parseKind(answer, languages)
+        val answer = askAnywhere(messages, kindFormat(named = !PartOfSpeech.hasNames(languages.native)), search = true).fold("") { all, piece -> all + piece }
+        return parseKind(answer, phrase, sentence, languages)
     }
 
     override fun explain(
@@ -254,12 +254,21 @@ class ComputerAiService(
                 "required":["dictionary_form","dictionary_translation","translation"]}""",
         )
 
-        private val KIND_FORMAT = JSONObject(
-            """{"type":"object","properties":{"dictionary_form":{"type":"string"},
-                "part_of_speech":{"type":"string","enum":[${PartOfSpeech.entries.joinToString { "\"${it.code}\"" }}]},
-                "part_of_speech_name":{"type":"string"}},
-                "required":["dictionary_form","part_of_speech","part_of_speech_name"]}""",
-        )
+        private val PARTS = PartOfSpeech.entries.joinToString { "\"${it.code}\"" }
+        private val FORMS = WordForm.entries.joinToString { "\"${it.code}\"" }
+
+        private fun kindFormat(named: Boolean): JSONObject {
+            val fields = listOf(
+                "part_of_speech" to """{"type":"string","enum":[$PARTS]}""", "part_of_speech_name" to TEXT,
+                "form" to """{"type":"string","enum":[$FORMS]}""", "form_name" to TEXT, "base" to TEXT,
+                "base_part_of_speech" to """{"type":"string","enum":[$PARTS]}""", "base_part_of_speech_name" to TEXT, "base_translation" to TEXT,
+            ).filter { named || !it.first.endsWith("_name") }
+            return JSONObject(
+                """{"type":"object","properties":{${fields.joinToString { "\"${it.first}\":${it.second}" }}},
+                    "required":[${fields.joinToString { "\"${it.first}\"" }}]}""",
+            )
+        }
+        private const val TEXT = """{"type":"string"}"""
 
         private val ENGLISH_MODALS = setOf("can", "could", "may", "might", "must", "shall", "should", "will", "would", "ought")
 
@@ -307,20 +316,48 @@ class ComputerAiService(
 
         private fun url(address: String, path: String): HttpUrl? = "http://$address/$path".toHttpUrlOrNull()
 
-        fun parseKind(answer: String, languages: LanguagePair): WordKind? = try {
+        fun parseKind(answer: String, phrase: String, sentence: String, languages: LanguagePair): WordKind? = try {
             val json = JSONObject(answer)
-            val form = json.getString("dictionary_form").replace("[[", "").replace("]]", "").trim()
+            fun text(name: String) = json.optString(name).replace("[[", "").replace("]]", "").trim()
+            val isEnglish = languages.target.code == "en"
+            val base = text("base").let { if (isEnglish) it.removePrefix("to ") else it }
             // The model calls "must" a verb, but there is no "to must".
-            val isModal = languages.target.code == "en" && form.lowercase() in ENGLISH_MODALS
-            val part = if (isModal) PartOfSpeech.MODAL_VERB else PartOfSpeech.entries.firstOrNull { it.code == json.getString("part_of_speech") }
-            val name = part?.name(languages.native) ?: json.optString("part_of_speech_name").trim().lowercase()
-            // English dictionaries for learners write "to unite", but "can" has no such form.
-            val isEnglishVerb = languages.target.code == "en" && (part == PartOfSpeech.VERB || part == PartOfSpeech.PHRASAL_VERB)
-            val head = if (isEnglishVerb && !form.startsWith("to ")) "to $form" else form
-            if (form.isEmpty() || name.isEmpty()) null else WordKind(head, name)
+            val isModal = isEnglish && base.lowercase() in ENGLISH_MODALS
+
+            /** The part of speech and its name. */
+            fun part(field: String): Pair<PartOfSpeech?, String> {
+                val part = PartOfSpeech.entries.firstOrNull { it.code == text(field) }.let { if (isModal && it == PartOfSpeech.VERB) PartOfSpeech.MODAL_VERB else it }
+                return part to (part?.name(languages.native) ?: text("${field}_name").lowercase())
+            }
+
+            /** English dictionaries for learners write "to unite", but "can" has no such form. */
+            fun head(word: String, part: PartOfSpeech?) =
+                if (isEnglish && (part == PartOfSpeech.VERB || part == PartOfSpeech.PHRASAL_VERB)) "to $word" else word
+
+            val (here, name) = part("part_of_speech")
+            val (basePart, baseName) = part("base_part_of_speech")
+            val form = WordForm.entries.firstOrNull { it.code == text("form") }
+            val isBase = base.isEmpty() || base.equals(phrase, ignoreCase = true) || baseName.isEmpty()
+            // An adjective like "united" is not a tense, and in English the list has every form.
+            val isVerbForm = form in VERB_FORMS
+            val formName = when {
+                form == null || form == WordForm.BASE || isBase && isVerbForm || isVerbForm && here == PartOfSpeech.ADJECTIVE -> null
+                form == WordForm.OTHER -> text("form_name").lowercase().takeUnless { isEnglish || isBase }
+                else -> form.name(languages.native) ?: text("form_name").lowercase()
+            }?.ifEmpty { null }
+            if (name.isEmpty()) null else WordKind(
+                if (isBase && formName == null) head(phrase, here) else phrase, name, formName, longerWord(phrase, sentence),
+                if (isBase) null else BaseForm(head(base, basePart), baseName, text("base_translation")),
+            )
         } catch (_: JSONException) {
             null
         }
+
+        private val VERB_FORMS = setOf(WordForm.PAST, WordForm.PAST_PARTICIPLE, WordForm.PRESENT_PARTICIPLE, WordForm.GERUND, WordForm.THIRD_PERSON)
+
+        /** "life-altering" for "altering", or null when the word stands by itself. */
+        private fun longerWord(phrase: String, sentence: String): String? = Regex("[\\p{L}\\p{M}\\p{N}'’]+(?:-[\\p{L}\\p{M}\\p{N}'’]+)+").findAll(sentence)
+            .map { it.value }.firstOrNull { whole -> !whole.equals(phrase, ignoreCase = true) && whole.split('-').any { it.equals(phrase, ignoreCase = true) } }
 
         /** [at] is where the tapped word starts in the sentence. */
         fun parseMeaning(answer: String, word: String, sentence: String, at: Int): WordMeaning? = try {

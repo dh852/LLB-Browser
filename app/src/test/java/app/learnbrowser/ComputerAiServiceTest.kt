@@ -8,6 +8,7 @@ import app.learnbrowser.ai.ComputerAiService
 import app.learnbrowser.ai.ComputerFinder
 import app.learnbrowser.ai.LanguagePair
 import app.learnbrowser.ai.PageContext
+import app.learnbrowser.ai.BaseForm
 import app.learnbrowser.ai.WordKind
 import app.learnbrowser.ai.WordMeaning
 import app.learnbrowser.data.Language
@@ -182,17 +183,37 @@ class ComputerAiServiceTest {
 
     @Test
     fun `the part of speech is always written in the same way`() = runBlocking {
-        fun kind(form: String, part: String, languages: LanguagePair = pair) = ComputerAiService.parseKind(
-            """{"dictionary_form":"$form","part_of_speech":"$part","part_of_speech_name":"Rzeczownik"}""", languages,
+        fun kind(sentence: String, part: String, form: String, base: String, basePart: String, languages: LanguagePair = pair): WordKind? {
+            val answer = JSONObject().put("part_of_speech", part).put("part_of_speech_name", "Rzeczownik").put("form", form).put("form_name", "Forma")
+                .put("base", base).put("base_part_of_speech", basePart).put("base_part_of_speech_name", "Czasownik").put("base_translation", "перевод")
+            return ComputerAiService.parseKind(answer.toString(), sentence.substringAfter("[[").substringBefore("]]"), sentence.replace(Regex("[\\[\\]]"), ""), languages)
+        }
+        assertEquals(
+            WordKind("altering", "прилагательное", within = "life-altering", base = BaseForm("to alter", "глагол", "перевод")),
+            kind("A life-[[altering]] decision.", "adjective", "present participle", "alter", "verb"),
         )
-        assertEquals(WordKind("to unite", "глагол"), kind("unite", "verb"))
-        assertEquals(WordKind("to unite", "глагол"), kind("to unite", "verb"))
-        assertEquals(WordKind("united", "прилагательное"), kind("united", "adjective"))
-        assertEquals(WordKind("must", "модальный глагол"), kind("must", "verb"))
-        assertEquals(WordKind("gehen", "глагол"), kind("gehen", "verb", LanguagePair(Language("de"), Language("ru"))))
-        assertEquals("rzeczownik", kind("cat", "noun", LanguagePair(Language("en"), Language("pl")))?.partOfSpeech)
-        assertNull(ComputerAiService.parseKind("no idea", pair))
-        answer("""{"dictionary_form":"unite","part_of_speech":"verb","part_of_speech_name":"глагол"}""")
+        assertEquals(
+            WordKind("united", "глагол", "прошедшее время", base = BaseForm("to unite", "глагол", "перевод")),
+            kind("They [[united]] the lands.", "verb", "past tense", "to unite", "verb"),
+        )
+        assertEquals(WordKind("to unite", "глагол"), kind("Readers [[unite]] here.", "verb", "base form", "unite", "verb"))
+        // The model may keep the word as an entry of its own; then only what it is here counts.
+        assertEquals(WordKind("united", "прилагательное"), kind("A [[united]] land.", "adjective", "past participle", "united", "verb"))
+        assertEquals(WordKind("must", "модальный глагол"), kind("You [[must]] go.", "verb", "base form", "must", "verb"))
+        assertEquals(
+            WordKind("could", "модальный глагол", "прошедшее время", base = BaseForm("can", "модальный глагол", "перевод")),
+            kind("He [[could]] go.", "modal verb", "past tense", "can", "verb"),
+        )
+        assertEquals(
+            WordKind("ging", "глагол", "прошедшее время", base = BaseForm("gehen", "глагол", "перевод")),
+            kind("Er [[ging]].", "verb", "past tense", "gehen", "verb", LanguagePair(Language("de"), Language("ru"))),
+        )
+        assertEquals(
+            WordKind("cats", "rzeczownik", "forma", base = BaseForm("cat", "czasownik", "перевод")),
+            kind("The [[cats]].", "noun", "plural", "cat", "noun", LanguagePair(Language("en"), Language("pl"))),
+        )
+        assertNull(ComputerAiService.parseKind("no idea", "a", "a", pair))
+        answer("""{"part_of_speech":"verb","form":"base form","base":"unite","base_part_of_speech":"verb"}""")
         assertEquals(WordKind("to unite", "глагол"), service().wordKind("unite", "Readers unite here.", pair))
         assertTrue(server.takeRequest().body!!.utf8().contains("Readers [[unite]] here."))
     }
