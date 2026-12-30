@@ -442,22 +442,23 @@
     }
   }
 
-  /** The picture at a point, also under empty elements that lie over it. Null where text is in front. */
+  /** The picture at a point, also under empty elements that lie over it. Nothing where text is in front. */
   function pictureAt(fx, fy) {
     const [x, y] = toPage(fx, fy);
     const isInside = (r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
     for (const el of document.elementsFromPoint(x, y)) {
       const src = el.tagName === 'IMG' && (el.currentSrc || el.src);
       if (src) return { src };
-      if (/^(VIDEO|IFRAME|INPUT|TEXTAREA|SELECT|BUTTON)$/.test(el.tagName) || el.isContentEditable) return null;
+      if (el.tagName === 'IFRAME') return { frame: true };
+      if (/^(VIDEO|INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable) return {};
       for (const node of el.childNodes) {
         if (node.nodeType !== 3 || !node.data.trim()) continue;
         const range = document.createRange();
         range.selectNodeContents(node);
-        if ([...range.getClientRects()].some(isInside)) return null;
+        if ([...range.getClientRects()].some(isInside)) return {};
       }
     }
-    return null;
+    return {};
   }
 
   /** Address of the app's own link (to the next chapter of a book) at a point, or null. */

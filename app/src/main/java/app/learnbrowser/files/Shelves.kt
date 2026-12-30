@@ -127,6 +127,7 @@ internal class MediaShelf(private val context: Context, private val downloads: (
             arrayOf(
                 MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.RELATIVE_PATH, MediaStore.MediaColumns.SIZE,
                 MediaStore.MediaColumns.DATE_MODIFIED, MediaStore.MediaColumns.MIME_TYPE, MediaStore.MediaColumns.OWNER_PACKAGE_NAME,
+                @Suppress("DEPRECATION") MediaStore.MediaColumns.DATA,
             ),
             null, null, null,
         )?.use { rows -> buildList { while (rows.moveToNext()) entry(rows, known)?.let(::add) } }.orEmpty()
@@ -137,7 +138,8 @@ internal class MediaShelf(private val context: Context, private val downloads: (
     private fun entry(rows: Cursor, known: Map<String, Entry>): Pair<String, Entry>? {
         val path = rows.getString(2)?.takeIf { it.startsWith(top) }?.removePrefix(top)?.trim('/') ?: return null
         val name = rows.getString(1) ?: return null
-        if (rows.isNull(5) && rows.getLong(3) == 0L) return null
+        // The system lists folders too, as if they were files without a type.
+        if (rows.isNull(5) && rows.getString(7)?.let { File(it).isDirectory } != false) return null
         val plain = Entry(
             Folder(Area.DEVICE, path), name, false, rows.getLong(3), rows.getLong(4) * 1000,
             rows.getString(5)?.takeIf { it != "application/octet-stream" } ?: Entry.typeOf(name),

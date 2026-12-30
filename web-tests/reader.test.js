@@ -456,6 +456,6 @@ test('a held picture is found under an empty sheet, but text in front of it wins
     <a href="https://a.com/" style="position:absolute;inset:0"><span style="position:absolute;left:0;top:0">Caption</span></a></div><p>Plain text.</p>`);
   const at = (x, y) => page.evaluate((a, b, w, h) => window.__reader.pictureAt(a / w, b / h), x, y, W, H);
   assert.deepEqual(await at(200, 150), { src: dot });
-  assert.equal(await at(30, 22), null);
-  assert.equal(await at(40, 245), null);
+  assert.deepEqual(await at(30, 22), {});
+  assert.deepEqual(await at(40, 245), {});
 });

@@ -6,7 +6,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
-import android.graphics.PointF
 import android.graphics.RectF
 import android.net.Uri
 import android.net.http.SslError
@@ -17,7 +16,6 @@ import android.view.ActionMode
 import android.view.GestureDetector
 import android.view.Menu
 import android.view.MenuItem
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -228,8 +226,10 @@ class ReaderWebView(
         context,
         object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent): Boolean {
-                heldAt = PointF(e.x, e.y)
-                if (width > 0 && height > 0) callReader("uncover(${e.x / width}, ${e.y / height})")
+                if (width > 0 && height > 0) {
+                    callReader("uncover(${e.x / width}, ${e.y / height})")
+                    lookForPicture(e)
+                }
                 return false
             }
 
@@ -319,22 +319,24 @@ class ReaderWebView(
         }
     }
 
-    private var heldAt = PointF()
+    /** What reader.js sees under the finger: a picture, a frame it cannot look into, or something else. Null until it has answered. */
+    private var underFinger: JSONObject? = null
+
+    /** Asked for at the touch, because a long press has to be answered at once. */
+    private fun lookForPicture(e: MotionEvent) {
+        underFinger = null
+        evaluateJavascript("window.__reader && __reader.pictureAt(${e.x / width}, ${e.y / height})") { underFinger = runCatching { JSONObject(it) }.getOrNull() }
+    }
 
     /** False lets the page have the long press, which selects text. */
     private fun holdPicture(): Boolean {
-        if (beforeFirst || width == 0 || height == 0) return false
+        if (beforeFirst) return false
+        val seen = underFinger
+        // The system's own answer is less exact: beside a picture it tells about the picture too.
+        if (seen != null && !seen.has("frame")) return seen.has("src") && hold(seen.getString("src"))
         val hit = hitTestResult
-        when (hit.type) {
-            HitTestResult.IMAGE_TYPE, HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> return hold(hit.extra ?: return false)
-            // Some sites lay an empty sheet over their pictures.
-            HitTestResult.UNKNOWN_TYPE, HitTestResult.SRC_ANCHOR_TYPE ->
-                evaluateJavascript("window.__reader && __reader.pictureAt(${heldAt.x / width}, ${heldAt.y / height})") { answer ->
-                    val url = runCatching { JSONObject(answer).getString("src") }.getOrNull() ?: return@evaluateJavascript
-                    if (hold(url)) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                }
-        }
-        return false
+        val isPicture = hit.type == HitTestResult.IMAGE_TYPE || hit.type == HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+        return isPicture && hold(hit.extra ?: return false)
     }
 
     private fun hold(url: String): Boolean {
