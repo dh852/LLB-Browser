@@ -17,7 +17,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.RadioButton
@@ -53,35 +52,6 @@ internal fun SubScreen(title: String, onBack: () -> Unit, content: @Composable (
             content()
         }
     }
-
-@Composable
-fun SettingsScreen(model: BrowserViewModel, onBack: () -> Unit) = SubScreen(stringResource(R.string.settings), onBack) {
-    val languages = model.languages ?: return@SubScreen
-    Column(
-        Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        // A language equal to the other one swaps the two instead of being refused.
-        LanguagePicker(stringResource(R.string.target_language), languages.target) {
-            model.chooseLanguages(it, if (it == languages.native) languages.target else languages.native)
-        }
-        LanguagePicker(stringResource(R.string.native_language), languages.native) {
-            model.chooseLanguages(if (it == languages.target) languages.native else languages.target, it)
-        }
-        LanguageNote(same = false)
-
-        Text(stringResource(R.string.ai), style = MaterialTheme.typography.titleMedium)
-        Text(stringResource(R.string.ai_note), style = MaterialTheme.typography.bodyMedium)
-        OutlinedButton(model::openGuide) { Text(stringResource(R.string.open_guide)) }
-        ComputerSection(
-            model.computer, model.models, model.search, model.worksAway,
-            model::findComputer, model::connectTo, model::chooseModel, model::forgetComputer,
-        )
-        VoiceSection(model.speaker, model.packState, model::chooseSpeaker, model::listenTo, model::installVoice, model::removeVoice, model.computerSpeaks) {
-            VoiceSpeedCheck(model.voiceSpeed, model.measuringVoice, model::checkVoiceSpeed)
-        }
-    }
-}
 
 @Composable
 fun ComputerSection(

@@ -1,6 +1,5 @@
 package app.learnbrowser.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,9 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
@@ -19,7 +15,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,7 +30,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -44,11 +38,6 @@ import app.learnbrowser.ai.ComputerVoice
 import app.learnbrowser.aloud.AloudModel
 import app.learnbrowser.aloud.AloudService
 import app.learnbrowser.aloud.AloudState
-import app.learnbrowser.aloud.SupertonicVoice
-import app.learnbrowser.data.Language
-import app.learnbrowser.data.PackState
-import app.learnbrowser.data.Settings
-import app.learnbrowser.data.Speaker
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -69,9 +58,7 @@ fun AloudBar(model: AloudModel, onClose: () -> Unit) {
     ModalBottomSheet({ sheet = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         when (open) {
             AloudSheet.SPEED -> SpeedContent(model.speed, model::chooseSpeed)
-            AloudSheet.VOICE -> AloudVoiceContent(
-                model.language, model.voice, model.packState, model.pace, model.hasComputer, model::chooseVoice, model::install, model::removePack,
-            )
+            AloudSheet.VOICE -> AloudVoices(model)
         }
     }
 }
@@ -139,63 +126,6 @@ fun SpeedContent(speed: Float, onChoose: (Float) -> Unit) =
                 FilterChip(shown == value, { shown = value; onChoose(value) }, { Text(times(value)) })
             }
         }
-    }
-
-@Composable
-fun AloudVoiceContent(
-    language: Language, voice: Int, pack: PackState, pace: Float?, hasComputer: Boolean, onChoose: (Int) -> Unit, onInstall: () -> Unit, onRemove: () -> Unit,
-) = Column(
-    Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).navigationBarsPadding().padding(bottom = 24.dp),
-    Arrangement.spacedBy(12.dp),
-) {
-    Text(stringResource(R.string.aloud_voice, language.displayName().lowercase()), style = MaterialTheme.typography.titleMedium)
-    val isReady = pack == PackState.Ready
-    val hasNatural = language.code in SupertonicVoice.LANGUAGES && pack != PackState.Unsupported
-    val onComputer = hasComputer && language.code == "en"
-    if (!hasNatural && !onComputer) {
-        Text(stringResource(R.string.aloud_only_phone))
-        return@Column
-    }
-    if (onComputer) Text(stringResource(R.string.aloud_computer_note), style = MaterialTheme.typography.bodyMedium)
-    if (!isReady && hasNatural) {
-        val isReserve = onComputer && voice >= Settings.ON_COMPUTER
-        Text(stringResource(if (isReserve) R.string.aloud_offer_reserve else R.string.aloud_offer), style = MaterialTheme.typography.bodyMedium)
-    }
-    Column {
-        if (onComputer) Speaker.entries.forEachIndexed { i, speaker ->
-            val kind = stringResource(if (speaker.isWoman) R.string.voice_woman else R.string.voice_man)
-            VoiceChoice(stringResource(R.string.aloud_computer_voice, speaker.title, kind), voice == Settings.ON_COMPUTER + i, true) {
-                onChoose(Settings.ON_COMPUTER + i)
-            }
-        }
-        VoiceChoice(stringResource(R.string.voice_phone), voice < 0 || !isReady && voice < Settings.ON_COMPUTER, true) { onChoose(-1) }
-        if (hasNatural) for (number in SupertonicVoice.voicesFor(language)) {
-            val kind = stringResource(if (number < SupertonicVoice.WOMEN) R.string.voice_woman else R.string.voice_man)
-            VoiceChoice(stringResource(R.string.aloud_voice_name, number + 1, kind), isReady && voice == number, isReady) { onChoose(number) }
-        }
-    }
-    when (pack) {
-        PackState.Ready -> {
-            if (pace != null) Text(stringResource(R.string.aloud_pace, pace), style = MaterialTheme.typography.bodyMedium)
-            TextButton(onRemove) { Text(stringResource(R.string.voice_remove)) }
-        }
-        PackState.Unsupported -> Unit
-        is PackState.Loading -> Progress(stringResource(R.string.voice_loading, pack.percent), pack.percent, onRemove)
-        is PackState.Unpacking -> Progress(stringResource(R.string.voice_unpacking, pack.percent), pack.percent, null)
-        else -> {
-            if (pack is PackState.Failed) {
-                Text(stringResource(if (pack.noSpace) R.string.aloud_no_space else R.string.voice_failed), color = MaterialTheme.colorScheme.error)
-            }
-            Button(onInstall) { Text(stringResource(R.string.voice_install)) }
-        }
-    }
-}
-
-@Composable
-private fun VoiceChoice(text: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) =
-    Row(Modifier.fillMaxWidth().clickable(enabled, role = Role.RadioButton, onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
-        RadioButton(selected, onClick = null, Modifier.padding(12.dp), enabled)
-        Text(text, color = LocalContentColor.current.copy(alpha = if (enabled) 1f else 0.5f))
     }
 
 /** "1x", "0.75x", with the decimal mark of the reader's language. */

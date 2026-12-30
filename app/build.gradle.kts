@@ -14,8 +14,8 @@ android {
         minSdk = 26
         // 37 needs a separate permission for the local network, where the AI computer is.
         targetSdk = 36
-        versionCode = 17
-        versionName = "0.9.0"
+        versionCode = 18
+        versionName = "0.10.0"
         // Real phones only; x86_64 is for the emulator.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
@@ -38,6 +38,7 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation("androidx.core:core-ktx:1.20.0")
+    implementation("androidx.webkit:webkit:1.18.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.1")
     implementation("com.google.mlkit:translate:17.0.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.11.0")

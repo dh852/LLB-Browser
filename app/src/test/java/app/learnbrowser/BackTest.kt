@@ -57,6 +57,8 @@ class BackTest {
         model.openGuide()
         idle()
         activity.pressBack()
+        assertEquals(Screen.SETTINGS_AI, model.screen)
+        activity.pressBack()
         assertEquals(Screen.SETTINGS, model.screen)
         for (language in listOf("ru", "en")) assertTrue("class=\"dark\"" in guideText(app, language, dark = true))
     }
@@ -65,7 +67,7 @@ class BackTest {
     fun `back leaves a section of the menu, not the app`() {
         val activity = launch()
         val model = activity.model()
-        for (open in listOf(model::openSettings, model::openWords, model::openBooks, model::openDownloads, model::startReview)) {
+        for (open in listOf({ model.openSettings() }, model::openHistory, model::openWords, model::openBooks, model::openDownloads, model::startReview)) {
             open()
             idle()
             activity.pressBack()

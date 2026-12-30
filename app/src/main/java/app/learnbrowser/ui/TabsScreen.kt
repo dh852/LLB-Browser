@@ -48,6 +48,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -71,8 +72,8 @@ import androidx.compose.ui.unit.sp
 import app.learnbrowser.R
 import app.learnbrowser.web.BrowserTab
 import app.learnbrowser.web.displayAddress
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 private val CardShape = RoundedCornerShape(18.dp)
 
@@ -256,6 +257,7 @@ private fun TabCard(tab: BrowserTab, isCurrent: Boolean, onOpen: () -> Unit, onC
     ) {
         Column {
             Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (tab.isPrivate) Icon(painterResource(R.drawable.ic_incognito), stringResource(R.string.private_tab), Modifier.padding(end = 6.dp).size(20.dp))
                 PageIcon(tab.icon, tab.url.isEmpty(), Modifier.size(20.dp))
                 Text(
                     when {
@@ -275,7 +277,11 @@ private fun TabCard(tab: BrowserTab, isCurrent: Boolean, onOpen: () -> Unit, onC
 @Composable
 private fun PagePicture(tab: BrowserTab, iconSize: Dp) {
     val picture = tab.picture
-    Surface(Modifier.fillMaxSize(), color = if (tab.url.isEmpty()) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerLow) {
+    val isHome = tab.url.isEmpty()
+    Surface(
+        if (isHome) Modifier.fillMaxSize().homeBackground(tab.isPrivate) else Modifier.fillMaxSize(),
+        color = if (isHome) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
         if (picture != null && tab.url.isNotEmpty()) {
             Image(picture.asImageBitmap(), null, alignment = Alignment.TopCenter, contentScale = ContentScale.FillWidth)
         } else {

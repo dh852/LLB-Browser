@@ -23,7 +23,8 @@ import kotlin.coroutines.resumeWithException
 class Pcm(val samples: ShortArray, val rate: Int)
 
 /**
- * English read by the computer with the same voices as on the phone, but several times quicker.
+ * Text read by the computer with the same voices as on the phone, but several times quicker.
+ * The computer has two voices, each with its own address: [ENGLISH] and [WORLD].
  * The other side is pc/gate/speech.go.
  */
 class ComputerVoice(
@@ -32,6 +33,7 @@ class ComputerVoice(
     private val phoneId: () -> String,
     private val network: () -> List<String> = ComputerFinder()::network,
     private val port: Int = ComputerAiService.PAIR_PORT,
+    private val path: String = ENGLISH,
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
     enum class Problem {
@@ -66,19 +68,19 @@ class ComputerVoice(
      * Null when the computer cannot read it now; [problem] tells more. A text in another language is no problem.
      * A computer that keeps silent for [patience] counts as switched off.
      */
-    suspend fun speak(text: String, speaker: Int, patience: Long = PATIENCE_MS): Pcm? {
+    suspend fun speak(text: String, speaker: Int, patience: Long = PATIENCE_MS, language: String? = null): Pcm? {
         if (!isWorthAsking) return null
         var isAnswered = false
-        return withTimeoutOrNull(patience) { request(text, speaker).also { isAnswered = true } }
+        return withTimeoutOrNull(patience) { request(text, speaker, language).also { isAnswered = true } }
             ?: if (isAnswered) null else failed(Problem.OFF)
     }
 
-    private suspend fun request(text: String, speaker: Int): Pcm? {
+    private suspend fun request(text: String, speaker: Int, language: String?): Pcm? {
         return ask { isAway ->
-            val body = JSONObject().put("text", text).put("speaker", speaker).put("compact", isAway)
+            val body = JSONObject().put("text", text).put("speaker", speaker).put("compact", isAway).putOpt("language", language)
             post(body.toString().toRequestBody(JSON))
         }?.use { response ->
-            if (response.code == NOT_ENGLISH) return null
+            if (response.code == OTHER_LANGUAGE) return null
             val rate = response.header("X-Rate")?.toIntOrNull() ?: return null
             val bytes = try {
                 response.body.bytes()
@@ -106,7 +108,7 @@ class ComputerVoice(
         var problem = Problem.OFF
         for (isAway in listOf(awayFirst, !awayFirst)) {
             if (isAway && away == null) continue
-            val url = (if (isAway) "${away!!.address}/speech".toHttpUrlOrNull() else homeUrl(known.address)) ?: continue
+            val url = (if (isAway) "${away!!.address}/$path".toHttpUrlOrNull() else homeUrl(known.address)) ?: continue
             val request = Request.Builder().url(url).tag(Boolean::class.javaObjectType, isAway).build(isAway)
             if (isAway) request.header("Authorization", "Bearer ${away!!.key}") else request.header("X-LLB-Phone", phoneId())
             val response = try {
@@ -114,7 +116,7 @@ class ComputerVoice(
             } catch (_: IOException) {
                 continue
             }
-            if (response.isSuccessful || response.code == NOT_ENGLISH) {
+            if (response.isSuccessful || response.code == OTHER_LANGUAGE) {
                 lastWay = net to isAway
                 this.problem = null
                 return response
@@ -135,7 +137,7 @@ class ComputerVoice(
 
     private fun homeUrl(address: String): HttpUrl? {
         val host = "http://$address/".toHttpUrlOrNull()?.host ?: return null
-        return HttpUrl.Builder().scheme("http").host(host).port(port).addPathSegment("speech").build()
+        return HttpUrl.Builder().scheme("http").host(host).port(port).addPathSegments(path).build()
     }
 
     /** Cancelling also stops the work on the computer. */
@@ -148,7 +150,11 @@ class ComputerVoice(
     }
 
     companion object {
-        private const val NOT_ENGLISH = 422
+        const val ENGLISH = "speech"
+
+        /** Supertonic: Russian and thirty more languages. */
+        const val WORLD = "speech/world"
+        private const val OTHER_LANGUAGE = 422
         private const val PATIENCE_MS = 20_000L
         private const val OFF_PAUSE_MS = 20_000L
         private const val NO_VOICE_PAUSE_MS = 120_000L

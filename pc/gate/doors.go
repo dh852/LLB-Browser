@@ -12,6 +12,7 @@ import (
 	"net/http/httputil"
 	"net/netip"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -23,7 +24,7 @@ const (
 
 // Вход из интернета. Без ключа не отвечает ничего полезного, с ключом пускает только к голосу и к двум адресам Ollama:
 // остальные умеют удалять и скачивать модели.
-func internetDoor(access *access, ollama *url.URL, voice *speech) http.Handler {
+func internetDoor(access *access, ollama *url.URL, voices voices) http.Handler {
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(ollama)
@@ -42,7 +43,7 @@ func internetDoor(access *access, ollama *url.URL, voice *speech) http.Handler {
 			return
 		}
 		switch r.Method + " " + r.URL.Path {
-		case "GET /api/tags", "POST /api/chat", "GET /speech", "POST /speech":
+		case "GET /api/tags", "POST /api/chat", "GET " + englishPath, "POST " + englishPath, "GET " + worldPath, "POST " + worldPath:
 		default:
 			w.WriteHeader(http.StatusForbidden)
 			return
@@ -54,7 +55,7 @@ func internetDoor(access *access, ollama *url.URL, voice *speech) http.Handler {
 			w.WriteHeader(http.StatusTooManyRequests)
 			return
 		}
-		if r.URL.Path == "/speech" {
+		if voice, ok := voices[r.URL.Path]; ok || strings.HasPrefix(r.URL.Path, englishPath) {
 			voice.ServeHTTP(w, r)
 			return
 		}
@@ -80,7 +81,7 @@ func internetDoor(access *access, ollama *url.URL, voice *speech) http.Handler {
 // Вход из домашней сети. Только здесь телефон получает адрес и ключ.
 type homeDoor struct {
 	access  *access // Нет, пока доступ вне дома не настроен.
-	speech  *speech
+	voices  voices
 	address atomic.Pointer[string]
 }
 
@@ -93,8 +94,8 @@ func (d *homeDoor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	if r.URL.Path == "/speech" {
-		d.speech.ServeHTTP(w, r)
+	if voice, ok := d.voices[r.URL.Path]; ok {
+		voice.ServeHTTP(w, r)
 		return
 	}
 	if r.Method != http.MethodGet || r.URL.Path != "/pair" || d.access == nil {

@@ -40,13 +40,12 @@ import app.learnbrowser.data.SamplePlayer
 import app.learnbrowser.data.SavedFile
 import app.learnbrowser.data.SavedWord
 import app.learnbrowser.data.Settings
+import app.learnbrowser.data.Sites
 import app.learnbrowser.data.Speaker
 import app.learnbrowser.data.Voice
 import app.learnbrowser.data.VoicePack
-import app.learnbrowser.data.VoiceSpeed
 import app.learnbrowser.data.WordStatus
 import app.learnbrowser.data.WordStore
-import app.learnbrowser.data.measureVoice
 import app.learnbrowser.web.LearningWord
 import app.learnbrowser.web.PageText
 import app.learnbrowser.web.PageTranslation
@@ -63,7 +62,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Screen { ONBOARDING, BROWSER, SETTINGS, WORDS, REVIEW, BOOKS, DOWNLOADS, GUIDE }
+enum class Screen {
+    ONBOARDING, BROWSER, WORDS, REVIEW, BOOKS, DOWNLOADS, HISTORY,
+    SETTINGS, SETTINGS_LANGUAGES, SETTINGS_AI, SETTINGS_VOICE, SETTINGS_PRIVACY, GUIDE,
+}
 
 enum class ComputerSearch { IDLE, RUNNING, NOT_FOUND, NO_MODELS, NO_WIFI, INTERNET_ADDRESS }
 
@@ -117,6 +119,7 @@ class BrowserViewModel(
     private val voicePack: VoicePack = VoicePack(application),
     private val aloudPack: VoicePack = VoicePack(application, VoicePack.ALOUD),
     private val computerVoice: ComputerVoice? = null,
+    private val worldVoice: ComputerVoice? = null,
     /** Its own one: a page in a third language must not take the packs away from the words. */
     private val pageTranslator: QuickTranslator = translator,
     private val downloads: Downloads = Downloads(application),
@@ -141,6 +144,7 @@ class BrowserViewModel(
     ) : this(
         application, settings, WordStore(application), MlKitTranslator(), ai = computers, computers = computers,
         voice = NaturalVoice(application, settings, pack, computerVoice), voicePack = pack, computerVoice = computerVoice,
+        worldVoice = ComputerVoice(settings::computer, settings::away, settings::phoneId, path = ComputerVoice.WORLD),
         pageTranslator = MlKitTranslator(),
     )
 
@@ -201,7 +205,12 @@ class BrowserViewModel(
     }
 
     /** Reads pages and books aloud. */
-    val aloud = AloudModel(application, viewModelScope, settings, aloudPack, computerVoice) { listOfNotNull(languages?.target, languages?.native) }
+    val aloud = AloudModel(application, viewModelScope, settings, aloudPack, computerVoice, worldVoice) { listOfNotNull(languages?.target, languages?.native) }
+
+    val sites = Sites(application, settings, viewModelScope, io)
+
+    /** An address that a section of the menu wants to show in the open tab. */
+    var pageToShow by mutableStateOf<String?>(null)
 
     /** The translation of the page in this tab into the native language, or null before the languages are chosen. */
     fun translationOf(page: TranslatedPage, onProblem: (PageTranslation.Problem) -> Unit) = languages?.let { pair ->
@@ -233,9 +242,6 @@ class BrowserViewModel(
         private set
     /** The computer can also be asked away from home. */
     var worksAway by mutableStateOf(settings.away != null)
-        private set
-    /** The computer can read with the natural voices, so the phone does not need to have them. */
-    var computerSpeaks by mutableStateOf(false)
         private set
     var search by mutableStateOf(ComputerSearch.IDLE)
         private set
@@ -285,14 +291,22 @@ class BrowserViewModel(
         }
     }
 
-    /** Refreshes what the settings show; the address may have changed since they were last open. */
-    fun openSettings() {
-        screen = Screen.SETTINGS
+    fun openPage(url: String) {
+        pageToShow = url
+        screen = Screen.BROWSER
+    }
+
+    fun openHistory() {
+        screen = Screen.HISTORY
+    }
+
+    /** The address of the computer may have changed since the settings were last open, so what they show is refreshed. */
+    fun openSettings(part: Screen = Screen.SETTINGS) {
+        screen = part
         computer = settings.computer
         search = ComputerSearch.IDLE
         val address = computer?.address ?: return
         worksAway = settings.away != null
-        viewModelScope.launch { computerSpeaks = computerVoice?.check() == true }
         viewModelScope.launch {
             val found = computers?.models(address)
             models = found.orEmpty()
@@ -486,31 +500,6 @@ class BrowserViewModel(
 
     private val samples = SamplePlayer(application)
 
-    /** Null until it is asked for; empty when it did not work. */
-    var voiceSpeed by mutableStateOf<List<VoiceSpeed>?>(null)
-        private set
-    var measuringVoice by mutableStateOf(false)
-        private set
-
-    fun checkVoiceSpeed() {
-        if (measuringVoice || !voicePack.isReady) return
-        measuringVoice = true
-        viewModelScope.launch {
-            voiceSpeed = withContext(Dispatchers.Default) {
-                try {
-                    measureVoice(speaker ?: Speaker.HEART, { KokoroSpeaking(getApplication(), voicePack.folder, it) })
-                } catch (_: IOException) {
-                    emptyList()
-                } catch (_: RuntimeException) {
-                    emptyList()
-                } catch (_: LinkageError) {
-                    emptyList()
-                }
-            }
-            measuringVoice = false
-        }
-    }
-
     /** Null is the voice of the phone. */
     fun chooseSpeaker(value: Speaker?) {
         settings.speaker = value
@@ -571,7 +560,8 @@ class BrowserViewModel(
     fun leaveSection() {
         when {
             screen == Screen.REVIEW && reviewFromWords -> openWords()
-            screen == Screen.GUIDE -> openSettings()
+            screen == Screen.GUIDE -> screen = Screen.SETTINGS_AI
+            screen in PARTS -> screen = Screen.SETTINGS
             else -> screen = Screen.BROWSER
         }
     }
@@ -748,6 +738,7 @@ class BrowserViewModel(
     }
 
     private companion object {
+        val PARTS = setOf(Screen.SETTINGS_LANGUAGES, Screen.SETTINGS_AI, Screen.SETTINGS_VOICE, Screen.SETTINGS_PRIVACY)
         /** Words in one round of cards; more than this is tiring. */
         const val ROUND = 30
         private const val MISSED_TAPS = 3

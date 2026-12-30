@@ -32,6 +32,12 @@ private val Dark = darkColorScheme(
     primary = Color(0xFFCDB0EA), secondaryContainer = Color(0xFF45345A), onSecondaryContainer = Color(0xFFEADDF7),
 )
 
+private val Private = darkColorScheme(
+    primary = Color(0xFFC3C9D6), onPrimary = Color(0xFF23272F), secondaryContainer = Color(0xFF3B404B), onSecondaryContainer = Color(0xFFE1E5EE),
+    surface = Color(0xFF16171B), surfaceContainerLow = Color(0xFF1C1E23), surfaceContainer = Color(0xFF212328),
+    surfaceContainerHighest = Color(0xFF32353D), primaryContainer = Color(0xFF3B404B), onPrimaryContainer = Color(0xFFE1E5EE),
+)
+
 /** One pace for the whole app: quick, and slowing down towards the end. */
 internal object Motion {
     fun <T> quick() = tween<T>(200, easing = FastOutSlowInEasing)
@@ -44,13 +50,19 @@ internal object Motion {
 
 private val Screen.depth get() = when (this) {
     Screen.ONBOARDING, Screen.BROWSER -> 0
-    Screen.REVIEW, Screen.GUIDE -> 2
+    Screen.REVIEW, Screen.SETTINGS_LANGUAGES, Screen.SETTINGS_AI, Screen.SETTINGS_VOICE, Screen.SETTINGS_PRIVACY -> 2
+    Screen.GUIDE -> 3
     else -> 1
 }
 
 @Composable
 fun AppTheme(content: @Composable () -> Unit) =
     MaterialTheme(if (isSystemInDarkTheme()) Dark else Light, content = content)
+
+/** Private tabs are always dark and without colour, so that they are not mixed up with the others. */
+@Composable
+internal fun TabTheme(isPrivate: Boolean, content: @Composable () -> Unit) =
+    MaterialTheme(if (isPrivate) Private else MaterialTheme.colorScheme, content = content)
 
 @Composable
 fun App(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: () -> Unit) =
@@ -86,6 +98,11 @@ private fun Screens(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: 
         ) { screen ->
             when (screen) {
                 Screen.SETTINGS -> SettingsScreen(model, onBack = model::leaveSection)
+                Screen.SETTINGS_LANGUAGES -> LanguageSettings(model, onBack = model::leaveSection)
+                Screen.SETTINGS_AI -> AiSettings(model, onBack = model::leaveSection)
+                Screen.SETTINGS_VOICE -> VoicesScreen(model, onBack = model::leaveSection)
+                Screen.SETTINGS_PRIVACY -> PrivacySettings(model, onBack = model::leaveSection)
+                Screen.HISTORY -> HistoryScreen(model, onBack = model::leaveSection)
                 Screen.WORDS -> WordsScreen(model, onBack = model::leaveSection)
                 Screen.REVIEW -> ReviewScreen(model, onBack = model::leaveSection)
                 Screen.BOOKS -> BooksScreen(model, onBack = model::leaveSection)

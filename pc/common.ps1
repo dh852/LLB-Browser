@@ -14,9 +14,13 @@ $Voice = Join-Path $Root 'voice'
 $Words = Join-Path $Root 'words'
 $VoiceFiles = 'model.onnx', 'voices.bin', 'tokens.txt', 'lexicon-us-en.txt'
 $VoiceLibraries = 'onnxruntime.dll', 'sherpa-onnx-c-api.dll'
+# Голос для русского и других языков. Имена должны совпадать с gate/supertonic.go.
+$WorldVoice = Join-Path $Voice 'world'
+$WorldFiles = 'duration_predictor.int8.onnx', 'text_encoder.int8.onnx', 'vector_estimator.int8.onnx', 'vocoder.int8.onnx',
+    'tts.json', 'unicode_indexer.bin', 'voice.bin'
 
-function Test-Voice($files = ($VoiceFiles + $VoiceLibraries)) {
-    return -not ($files | Where-Object { -not (Test-Path (Join-Path $Voice $_)) })
+function Test-Voice($files = ($VoiceFiles + $VoiceLibraries), $folder = $Voice) {
+    return -not ($files | Where-Object { -not (Test-Path (Join-Path $folder $_)) })
 }
 
 # Голос и доступ вне дома: программа и её данные (вход в Tailscale, ключ для телефона).

@@ -10,29 +10,40 @@ import (
 	"unicode/utf8"
 )
 
-// Озвучивает английский текст для телефона: на компьютере это в несколько раз быстрее.
+// Озвучивает текст для телефона: на компьютере это в несколько раз быстрее.
 type speech struct {
 	loaded chan struct{}
-	voice  interface {
-		Speak(text string, speaker int32) ([]int16, int, error)
-	}
-	err  error
-	busy chan struct{}
+	voice  speaking
+	err    error
+	busy   chan struct{}
+	// Сколько у голоса дикторов.
+	speakers int32
 }
 
+type speaking interface {
+	Speak(text string, speaker int32, language string) ([]int16, int, error)
+}
+
+// Голоса по адресам. Старое приложение знает только первый.
+type voices map[string]*speech
+
 const (
-	maxSpokenLetters = 1000
-	speakers         = 53 // Столько голосов в Kokoro 1.0.
+	englishPath = "/speech"
+	worldPath   = "/speech/world"
 )
 
+var errOtherLanguage = errors.New("этот голос не знает такого языка")
+
+const maxSpokenLetters = 1000
+
 // Загружает голос в фоне: с жёсткого диска это может занять с минуту.
-func startSpeech(open func() (*kokoro, error), done func(error)) *speech {
-	s := &speech{loaded: make(chan struct{}), busy: make(chan struct{}, 1)}
+func startSpeech(speakers int32, open func() (speaking, error), done func(error)) *speech {
+	s := &speech{loaded: make(chan struct{}), busy: make(chan struct{}, 1), speakers: speakers}
 	go func() {
 		voice, err := open()
 		if err == nil {
 			// Первый раз всегда медленный, пусть он будет не при человеке.
-			_, _, err = voice.Speak("Ready.", 3)
+			_, _, err = voice.Speak("Ready.", 3, "en")
 		}
 		s.voice, s.err = voice, err
 		close(s.loaded)
@@ -41,7 +52,7 @@ func startSpeech(open func() (*kokoro, error), done func(error)) *speech {
 	return s
 }
 
-// GET отвечает, есть ли голос. POST {"text", "speaker", "compact"} возвращает звук: частота в X-Rate,
+// GET отвечает, есть ли голос. POST {"text", "speaker", "language", "compact"} возвращает звук: частота в X-Rate,
 // дальше отсчёты по 16 бит или, для мобильного интернета, сжатые вчетверо.
 func (s *speech) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s == nil {
@@ -56,15 +67,16 @@ func (s *speech) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var ask struct {
-		Text    string `json:"text"`
-		Speaker int32  `json:"speaker"`
-		Compact bool   `json:"compact"`
+		Text     string `json:"text"`
+		Speaker  int32  `json:"speaker"`
+		Language string `json:"language"`
+		Compact  bool   `json:"compact"`
 	}
 	connection := http.NewResponseController(w)
 	connection.SetReadDeadline(time.Now().Add(20 * time.Second))
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&ask)
 	connection.SetReadDeadline(time.Time{})
-	if err != nil || ask.Speaker < 0 || ask.Speaker >= speakers || utf8.RuneCountInString(ask.Text) > maxSpokenLetters {
+	if err != nil || ask.Speaker < 0 || ask.Speaker >= s.speakers || utf8.RuneCountInString(ask.Text) > maxSpokenLetters {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
@@ -84,9 +96,9 @@ func (s *speech) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	samples, rate, err := func() ([]int16, int, error) {
 		defer func() { <-s.busy }()
-		return s.voice.Speak(ask.Text, ask.Speaker)
+		return s.voice.Speak(ask.Text, ask.Speaker, ask.Language)
 	}()
-	if errors.Is(err, errNotEnglish) {
+	if errors.Is(err, errOtherLanguage) {
 		w.WriteHeader(http.StatusUnprocessableEntity)
 		return
 	}

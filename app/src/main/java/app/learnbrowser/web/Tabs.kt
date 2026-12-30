@@ -14,12 +14,14 @@ import androidx.compose.runtime.setValue
 /** What is kept of a tab after the app is closed. An empty [url] is the start screen. */
 data class SavedTab(val url: String, val title: String)
 
-class BrowserTab(url: String = "", title: String = "") {
+class BrowserTab(url: String = "", title: String = "", val isPrivate: Boolean = false) {
     /** Tells the tabs apart in lists. */
     val id = nextId++
     var url by mutableStateOf(url)
     var title by mutableStateOf(title)
     var icon by mutableStateOf<Bitmap?>(null)
+    /** Where the site keeps a big picture of itself. */
+    var bigIcon: String? = null
 
     /** How the page looked when it was last on the screen. */
     var picture by mutableStateOf<Bitmap?>(null)
@@ -64,8 +66,8 @@ class Tabs(
     }
 
     /** Opens a tab with this page, or with the start screen. */
-    fun add(url: String = "") {
-        val tab = BrowserTab()
+    fun add(url: String = "", isPrivate: Boolean = false) {
+        val tab = BrowserTab(isPrivate = isPrivate)
         all.add(all.indexOf(current) + 1, tab)
         show(tab)
         if (url.isNotEmpty()) tab.web?.open(url)
@@ -90,6 +92,7 @@ class Tabs(
         if (index < 0) return
         all.removeAt(index)
         retire(tab)
+        if (tab.isPrivate && all.none { it.isPrivate }) Incognito.end()
         if (all.isEmpty()) all += BrowserTab()
         if (tab === current) show(all[index.coerceAtMost(all.lastIndex)]) else changed()
     }
@@ -108,7 +111,14 @@ class Tabs(
         wake(tab)
     }
 
-    fun changed() = save(all.map { SavedTab(it.url, it.title) }, all.indexOf(current))
+    /** Private tabs live only until the app is closed. */
+    fun changed() {
+        val kept = all.filter { !it.isPrivate }
+        save(
+            kept.map { SavedTab(it.url, it.title) }.ifEmpty { listOf(SavedTab("", "")) },
+            all.take(all.indexOf(current) + 1).count { !it.isPrivate }.minus(1).coerceAtLeast(0),
+        )
+    }
 
     fun takePicture() {
         val web = current.web ?: return
@@ -116,8 +126,9 @@ class Tabs(
         current.picture = if (current.url.isEmpty()) null else web.picture() ?: current.picture
     }
 
-    fun destroy() = all.forEach { tab ->
-        retire(tab)
+    fun destroy() {
+        all.forEach(::retire)
+        Incognito.end()
     }
 
     private fun wake(tab: BrowserTab) {

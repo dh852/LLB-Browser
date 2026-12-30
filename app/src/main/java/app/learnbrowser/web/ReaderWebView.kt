@@ -20,7 +20,8 @@ import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
-import android.webkit.CookieManager
+import android.webkit.GeolocationPermissions
+import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
@@ -38,6 +39,8 @@ import app.learnbrowser.books.Place
 import app.learnbrowser.data.Downloads
 import app.learnbrowser.data.FileOffer
 import app.learnbrowser.data.Language
+import app.learnbrowser.data.SiteAccess
+import app.learnbrowser.data.SiteStore
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import kotlin.coroutines.resume
@@ -71,8 +74,9 @@ data class PageState(val url: String, val title: String, val canGoBack: Boolean,
  * are the one thing a site could find out, because they are marked inside the page.
  */
 @SuppressLint("SetJavaScriptEnabled", "ViewConstructor")
-class ReaderWebView(context: Context, private val listener: Listener, private val books: BookPages? = null) :
-    WebView(context), TranslatedPage {
+class ReaderWebView(
+    context: Context, private val listener: Listener, private val books: BookPages? = null, val isPrivate: Boolean = false,
+) : WebView(context), TranslatedPage {
     interface Listener {
         /**
          * A tap while [translating], in fractions of the visible area. The page does not get it.
@@ -83,6 +87,15 @@ class ReaderWebView(context: Context, private val listener: Listener, private va
         fun onExplainSelection()
         fun onPageChanged(page: PageState)
         fun onIcon(icon: Bitmap)
+
+        /** Where the site keeps a big picture of itself. */
+        fun onBigIcon(address: String) = Unit
+
+        /** The site wants to use the camera and the like. */
+        fun onSiteAsks(request: SiteRequest) = request.answer(emptySet())
+
+        /** The site does not need the answer any more. */
+        fun onSiteStopsAsking() = Unit
         fun onProgress(percent: Int)
 
         /** The page does not open, or with null: it does now, or another one is being opened. */
@@ -221,6 +234,7 @@ class ReaderWebView(context: Context, private val listener: Listener, private va
     }
 
     init {
+        if (isPrivate) Incognito.join(this)
         settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -231,8 +245,6 @@ class ReaderWebView(context: Context, private val listener: Listener, private va
             allowFileAccess = false
             allowContentAccess = false
         }
-        // Human checks such as Cloudflare's, common on fanfiction sites, do not pass without these.
-        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
         setDownloadListener { url, userAgent, disposition, type, size ->
             val page = this.url
             // What was being opened is this file, so the page before it stays.
@@ -249,8 +261,46 @@ class ReaderWebView(context: Context, private val listener: Listener, private va
             override fun onReceivedTitle(view: WebView, title: String?) = notifyChanged()
 
             override fun onReceivedIcon(view: WebView, icon: Bitmap) = listener.onIcon(icon)
+
+            override fun onReceivedTouchIconUrl(view: WebView, url: String, precomposed: Boolean) = listener.onBigIcon(url)
+
+            override fun onPermissionRequest(request: PermissionRequest) {
+                val names = mapOf(
+                    PermissionRequest.RESOURCE_VIDEO_CAPTURE to SiteAccess.CAMERA,
+                    PermissionRequest.RESOURCE_AUDIO_CAPTURE to SiteAccess.MICROPHONE,
+                ).filterKeys { it in request.resources }
+                if (names.isEmpty()) return request.deny()
+                listener.onSiteAsks(
+                    SiteRequest(SiteStore.hostOf(request.origin.toString()), names.values.toSet()) { allowed ->
+                        val granted = names.filterValues { it in allowed }.keys
+                        if (granted.isEmpty()) request.deny() else request.grant(granted.toTypedArray())
+                    },
+                )
+            }
+
+            override fun onPermissionRequestCanceled(request: PermissionRequest) = listener.onSiteStopsAsking()
+
+            override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) =
+                listener.onSiteAsks(
+                    SiteRequest(SiteStore.hostOf(origin), setOf(SiteAccess.LOCATION)) { callback.invoke(origin, it.isNotEmpty(), false) },
+                )
+
+            override fun onGeolocationPermissionsHidePrompt() = listener.onSiteStopsAsking()
         }
     }
+
+    fun setPrivacy(foreignCookies: Boolean, warnsOfDanger: Boolean) {
+        Incognito.cookies(this).setAcceptThirdPartyCookies(this, foreignCookies)
+        settings.safeBrowsingEnabled = warnsOfDanger
+    }
+
+    /** Null for pages without protection. */
+    val siteCertificate get() = certificate?.takeIf { pageAddress().startsWith("https:") }?.read()
+
+    val cookieCount get() = SiteData.cookieCount(Incognito.cookies(this), pageAddress())
+
+    /** Deletes what this site keeps on the phone and opens the page anew. */
+    fun forgetSite() = SiteData.forget(Incognito.cookies(this), Incognito.storage(this), pageAddress()) { reload() }
 
     /** Opens an address that comes from outside the current page, in its mobile version if it has one. */
     fun open(url: String) = loadUrl(mobileVersion(url))

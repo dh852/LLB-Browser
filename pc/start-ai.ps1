@@ -38,9 +38,13 @@ $gateProcess = $null
 $speaks = Test-Voice
 $away = Test-Path (Join-Path $GateData 'access.json')
 Write-Host ''
-if (-not $speaks) { Write-Host 'Голоса для чтения пока нет. Чтобы он появился, запустите install.bat.' }
+if (-not $speaks) {
+    Write-Host 'Голосов для чтения пока нет. Чтобы они появились, запустите install.bat.'
+} elseif (-not (Test-Voice $WorldFiles $WorldVoice)) {
+    Write-Host 'Русского голоса для чтения пока нет. Чтобы он появился, запустите install.bat.'
+}
 if ((Test-Path $Gate) -and ($speaks -or $away)) {
-    if ($speaks) { Write-Host 'Загружаю голос для чтения...' }
+    if ($speaks) { Write-Host 'Загружаю голоса для чтения...' }
     if ($away) { Write-Host 'Вне дома: подключаюсь к интернету...' }
     New-Item -ItemType Directory -Force -Path $GateData | Out-Null
     try {

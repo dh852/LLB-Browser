@@ -21,24 +21,24 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 
+internal object SilentListener : ReaderWebView.Listener {
+    override fun onTap(x: Float, y: Float, isSecond: Boolean) = Unit
+    override fun onMoved() = Unit
+    override fun onExplainSelection() = Unit
+    override fun onPageChanged(page: PageState) = Unit
+    override fun onIcon(icon: Bitmap) = Unit
+    override fun onProgress(percent: Int) = Unit
+    override fun onLoadProblem(problem: LoadProblem?) = Unit
+    override fun onFile(offer: FileOffer) = Unit
+    override fun onPageCrashed() = Unit
+}
+
 @RunWith(RobolectricTestRunner::class)
 class TabsTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val settings = Settings(app)
 
-    private object Silent : ReaderWebView.Listener {
-        override fun onTap(x: Float, y: Float, isSecond: Boolean) = Unit
-        override fun onMoved() = Unit
-        override fun onExplainSelection() = Unit
-        override fun onPageChanged(page: PageState) = Unit
-        override fun onIcon(icon: Bitmap) = Unit
-        override fun onProgress(percent: Int) = Unit
-        override fun onLoadProblem(problem: LoadProblem?) = Unit
-        override fun onFile(offer: FileOffer) = Unit
-        override fun onPageCrashed() = Unit
-    }
-
-    private fun tabs() = Tabs(settings.tabs, settings.currentTab, { ReaderWebView(app, Silent) }, settings::saveTabs)
+    private fun tabs() = Tabs(settings.tabs, settings.currentTab, { ReaderWebView(app, SilentListener) }, settings::saveTabs)
     private val BrowserTab.opened get() = web?.let { shadowOf(it).lastLoadedUrl }
 
     @Test

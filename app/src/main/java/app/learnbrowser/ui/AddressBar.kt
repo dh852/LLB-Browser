@@ -24,6 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -37,6 +39,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
@@ -62,11 +65,22 @@ fun AddressLabel(
     title: String,
     loading: Boolean,
     modifier: Modifier,
+    onSite: () -> Unit,
     onEdit: () -> Unit,
     onStop: () -> Unit,
     onReload: () -> Unit,
 ) = Bar(modifier) {
     val context = LocalContext.current
+    val isSite = url.isNotEmpty() && !BookPages.isBook(url)
+    if (isSite) {
+        val isSecure = url.startsWith("https:")
+        IconButton(onSite) {
+            Icon(
+                painterResource(if (isSecure) R.drawable.ic_tune else R.drawable.ic_lock_open), stringResource(R.string.site_info), Modifier.size(20.dp),
+                if (isSecure) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+            )
+        }
+    }
     Box(
         Modifier
             .weight(1f)
@@ -77,7 +91,7 @@ fun AddressLabel(
                 onLongClick = if (url.isEmpty() || BookPages.isBook(url)) null else ({ copyLink(context, url) }),
                 onClick = onEdit,
             )
-            .padding(start = 20.dp),
+            .padding(start = if (isSite) 0.dp else 20.dp),
         Alignment.CenterStart,
     ) {
         if (url.isEmpty()) {

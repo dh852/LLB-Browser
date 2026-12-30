@@ -1,5 +1,6 @@
 package app.learnbrowser.ui
 
+import android.app.Activity
 import android.graphics.Bitmap
 import android.os.SystemClock
 import android.view.ViewConfiguration
@@ -14,10 +15,12 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -49,10 +53,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -63,18 +69,23 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
+import androidx.core.view.WindowCompat
 import app.learnbrowser.BrowserViewModel
 import app.learnbrowser.R
+import app.learnbrowser.Screen
 import app.learnbrowser.aloud.AloudPage
 import app.learnbrowser.aloud.AloudPlace
 import app.learnbrowser.aloud.AloudText
 import app.learnbrowser.books.BookPages
 import app.learnbrowser.data.FileOffer
+import app.learnbrowser.data.SiteStore
 import app.learnbrowser.web.BrowserTab
+import app.learnbrowser.web.Incognito
 import app.learnbrowser.web.LoadProblem
 import app.learnbrowser.web.PageState
 import app.learnbrowser.web.PageTranslation
 import app.learnbrowser.web.ReaderWebView
+import app.learnbrowser.web.SiteRequest
 import app.learnbrowser.web.Tabs
 import app.learnbrowser.web.displayAddress
 import kotlinx.coroutines.CoroutineScope
@@ -107,9 +118,10 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
         lateinit var tabs: Tabs
         tabs = Tabs(
             model.savedTabs, model.savedCurrentTab,
-            createWeb = { tab -> ReaderWebView(context, TabListener(model, scope, tab) { tabs }, model.bookPages) },
+            createWeb = { tab -> ReaderWebView(context, TabListener(model, scope, tab) { tabs }, model.bookPages, tab.isPrivate) },
             save = model::saveTabs,
         )
+        Incognito.cleanUp()
         tabs
     }
     DisposableEffect(tabs) { onDispose { model.aloud.stop(); tabs.destroy() } }
@@ -170,9 +182,36 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
     val openNewTab = {
         model.closePopup()
         newAddress = null
-        tabs.add()
+        // Next to a private tab comes another private one.
+        tabs.add(isPrivate = tab.isPrivate)
         tabs.current
     }
+    val openPrivateTab = {
+        model.closePopup()
+        if (Incognito.isSupported) tabs.add(isPrivate = true)
+        else Toast.makeText(context, R.string.private_unsupported, Toast.LENGTH_LONG).show()
+    }
+    val sites = model.sites
+    LaunchedEffect(web, sites.foreignCookies, sites.warnsOfDanger) { web.setPrivacy(sites.foreignCookies, sites.warnsOfDanger) }
+    LaunchedEffect(model.pageToShow) {
+        val address = model.pageToShow ?: return@LaunchedEffect
+        newAddress = null
+        web.open(address)
+        model.pageToShow = null
+    }
+    /** What the panel under the address field shows, or null while it is closed. */
+    var siteFacts by remember { mutableStateOf<SiteFacts?>(null) }
+    LaunchedEffect(tab, url) { siteFacts = null }
+    val showSite: () -> Unit = {
+        model.closePopup()
+        scope.launch {
+            siteFacts = SiteFacts(
+                SiteStore.hostOf(url), tab.icon, url.startsWith("https:"), web.siteCertificate, web.cookieCount, sites.lastVisit(url), tab.isPrivate,
+            )
+        }
+    }
+    val isHome = url.isEmpty()
+    StatusBarInk(tab.isPrivate)
     LaunchedEffect(web, model.translateOnTap, isReading, tab.isTranslated) {
         // A translated page is for reading and browsing: its words are not the ones being learned.
         web.translating = isReading || model.translateOnTap && !tab.isTranslated
@@ -208,109 +247,143 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
     BackHandler(model.popup != null) { model.closePopup() }
     BackHandler(newAddress != null) { newAddress = null }
 
-    Surface(Modifier.fillMaxSize()) {
-        Column(Modifier.safeDrawingPadding()) {
-            Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                val typed = newAddress
-                if (typed == null) {
-                    AddressLabel(
-                        url, tab.title, loading = tab.progress < 100, Modifier.weight(1f),
-                        onEdit = { model.closePopup(); newAddress = TextFieldValue() },
-                        onStop = { web.stop(); tab.progress = 100 },
-                        onReload = { tab.loadProblem?.let { web.loadUrl(it.url) } ?: web.reload() },
-                    )
-                    BrowserMenu(model, onContents = BookPages.idOf(url.toUri())?.let { id ->
-                        { model.closePopup(); web.loadUrl(model.bookPages.contentsUrl(id)) }
-                    }, onRead = startReading.takeIf { url.isNotEmpty() && !isReading }, isTranslated = tab.isTranslated,
-                        onTranslate = (if (tab.isTranslated) showOriginal else showTranslation).takeIf { url.isNotEmpty() })
-                } else {
-                    AddressInput(typed, { newAddress = it }, Modifier.weight(1f)) { newAddress = null; web.open(it) }
+    TabTheme(tab.isPrivate) {
+        Surface(
+            if (isHome) Modifier.fillMaxSize().homeBackground(tab.isPrivate) else Modifier.fillMaxSize(),
+            color = if (isHome) Color.Transparent else MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ) {
+            Column(Modifier.safeDrawingPadding()) {
+                Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val typed = newAddress
+                    if (tab.isPrivate && !isHome) Icon(painterResource(R.drawable.ic_incognito), stringResource(R.string.private_tab), Modifier.padding(horizontal = 8.dp).size(24.dp))
+                    if (typed == null) {
+                        if (isHome) Spacer(Modifier.weight(1f)) else AddressLabel(
+                            url, tab.title, loading = tab.progress < 100, Modifier.weight(1f),
+                            onSite = showSite,
+                            onEdit = { model.closePopup(); newAddress = TextFieldValue() },
+                            onStop = { web.stop(); tab.progress = 100 },
+                            onReload = { tab.loadProblem?.let { web.loadUrl(it.url) } ?: web.reload() },
+                        )
+                        BrowserMenu(model, onContents = BookPages.idOf(url.toUri())?.let { id ->
+                            { model.closePopup(); web.loadUrl(model.bookPages.contentsUrl(id)) }
+                        }, onRead = startReading.takeIf { url.isNotEmpty() && !isReading }, isTranslated = tab.isTranslated,
+                            onTranslate = (if (tab.isTranslated) showOriginal else showTranslation).takeIf { url.isNotEmpty() },
+                            isBookmark = sites.bookmarkOf(url) != null,
+                            onBookmark = {
+                                val old = sites.bookmarkOf(url)
+                                if (old != null) sites.removeBookmark(old) else {
+                                    sites.addBookmark(url, tab.title, tab.icon, tab.bigIcon)
+                                    Toast.makeText(context, R.string.bookmark_added, Toast.LENGTH_SHORT).show()
+                                }
+                            }.takeIf { !isHome && !BookPages.isBook(url) },
+                            onPrivateTab = openPrivateTab)
+                    } else {
+                        AddressInput(typed, { newAddress = it }, Modifier.weight(1f)) { newAddress = null; web.open(it) }
+                    }
                 }
-            }
-            Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().onGloballyPositioned { pagePlace = it.boundsInRoot() }) {
-                key(web) { AndroidView({ web.apply { (parent as? ViewGroup)?.removeView(this) } }, Modifier.fillMaxSize()) }
-                if (url.isEmpty()) {
-                    EmptyPage(model.dueCount, model::openBooks, model::startReview)
-                } else {
-                    // While the page is read aloud, taps translate anyway; a translated page has nothing to translate.
-                    val hasButton = !isReading && !tab.isTranslated
-                    TranslateButton(
-                        model.translateOnTap, isShown = hasButton, Modifier.align(Alignment.BottomEnd), model::toggleTranslateOnTap,
-                    )
-                    Appearing(Unit.takeIf { model.showsModeHint && hasButton }) { ModeHint(model::closeModeHint) }
+                Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().onGloballyPositioned { pagePlace = it.boundsInRoot() }) {
+                    key(web) { AndroidView(
+                        { web.apply { (parent as? ViewGroup)?.removeView(this) } }, Modifier.fillMaxSize(),
+                        // The start screen is an empty page, and the background is seen through it.
+                        update = { it.alpha = if (isHome) 0f else 1f },
+                    ) }
+                    if (url.isEmpty()) {
+                        HomeScreen(
+                            tab.isPrivate, sites.bookmarks, sites.icons, model.dueCount, onSearch = { newAddress = TextFieldValue() },
+                            BookmarkActions(
+                                onOpen = { web.open(it.url) }, onOpenInNewTab = { tabs.add(it.url) },
+                                onAdd = { address, title -> sites.addBookmark(address, title) }, sites::changeBookmark, sites::removeBookmark,
+                            ),
+                            model::openBooks, model::startReview,
+                        )
+                    } else {
+                        // While the page is read aloud, taps translate anyway; a translated page has nothing to translate.
+                        val hasButton = !isReading && !tab.isTranslated
+                        TranslateButton(
+                            model.translateOnTap, isShown = hasButton, Modifier.align(Alignment.BottomEnd), model::toggleTranslateOnTap,
+                        )
+                        Appearing(Unit.takeIf { model.showsModeHint && hasButton }) { ModeHint(model::closeModeHint) }
+                    }
+                    tab.loadProblem?.let {
+                        LoadProblemView(it, Modifier.align(Alignment.BottomCenter), web::loadUrl, web::keepWaiting)
+                    }
+                    // Over the page, so that the page does not jump when the line comes and goes.
+                    Appearing(Unit.takeIf { tab.progress == 100 && tab.translation?.state == PageTranslation.State.WORKING }) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                    }
+                    Appearing(tab.progress.takeIf { it < 100 }) { percent ->
+                        val shown by animateFloatAsState(percent / 100f, Motion.quick(), label = "progress")
+                        LinearProgressIndicator({ shown }, Modifier.fillMaxWidth())
+                    }
+                    Appearing(newAddress) { typed ->
+                        AddressPanel(
+                            url, tab.title, tab.icon, showPage = url.isNotEmpty() && !BookPages.isBook(url) && typed.text.isEmpty(),
+                            onEdit = { newAddress = it }, onClose = { newAddress = null },
+                        )
+                    }
+                    Appearing(model.popup) { popup ->
+                        WordPopupCard(popup, model::mark, model::say) {
+                            scope.launch { model.explain(popup.word, popup.sentence, web.seenAround(model.contextLimit(EXPLAIN_CONTEXT))) }
+                        }
+                    }
                 }
-                tab.loadProblem?.let {
-                    LoadProblemView(it, Modifier.align(Alignment.BottomCenter), web::loadUrl, web::keepWaiting)
+                AnimatedVisibility(isReading, enter = expandVertically(Motion.quick()) + fadeIn(Motion.fade()), exit = shrinkVertically(Motion.quick()) + fadeOut(Motion.fade())) {
+                    AloudBar(model.aloud, stopReading)
                 }
-                // Over the page, so that the page does not jump when the line comes and goes.
-                Appearing(Unit.takeIf { tab.progress == 100 && tab.translation?.state == PageTranslation.State.WORKING }) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                }
-                Appearing(tab.progress.takeIf { it < 100 }) { percent ->
-                    val shown by animateFloatAsState(percent / 100f, Motion.quick(), label = "progress")
-                    LinearProgressIndicator({ shown }, Modifier.fillMaxWidth())
-                }
-                Appearing(newAddress) { typed ->
-                    AddressPanel(
-                        url, tab.title, tab.icon, showPage = url.isNotEmpty() && !BookPages.isBook(url) && typed.text.isEmpty(),
-                        onEdit = { newAddress = it }, onClose = { newAddress = null },
-                    )
-                }
-                Appearing(model.popup) { popup ->
-                    WordPopupCard(popup, model::mark, model::say) {
-                        scope.launch { model.explain(popup.word, popup.sentence, web.seenAround(model.contextLimit(EXPLAIN_CONTEXT))) }
+                Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    BarButton(R.drawable.ic_chevron_left, R.string.back, tab.canGoBack) { web.goBack() }
+                    // At the end of the history there is nowhere to go forward, so the way home takes this place.
+                    if (tab.canGoForward) {
+                        BarButton(R.drawable.ic_chevron_right, R.string.forward) { web.goForward() }
+                    } else {
+                        BarButton(R.drawable.ic_home, R.string.home, enabled = url.isNotEmpty()) { newAddress = null; web.openStart() }
+                    }
+                    BarButton(R.drawable.ic_chat, R.string.chat) { model.closePopup(); model.chatOpen = true }
+                    Box(Modifier.onGloballyPositioned { tabsButton = it.boundsInRoot() }) {
+                        TabsButton(
+                            tabs.all.size,
+                            onLongClick = {
+                                scope.launch {
+                                    growth.snapTo(0f)
+                                    growing = openNewTab()
+                                    growth.animateTo(1f, Motion.quick())
+                                    growing = null
+                                }
+                            },
+                        ) {
+                            model.closePopup()
+                            newAddress = null
+                            tabs.takePicture()
+                            tabsOpen = true
+                        }
                     }
                 }
             }
-            AnimatedVisibility(isReading, enter = expandVertically(Motion.quick()) + fadeIn(Motion.fade()), exit = shrinkVertically(Motion.quick()) + fadeOut(Motion.fade())) {
-                AloudBar(model.aloud, stopReading)
-            }
-            Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                BarButton(R.drawable.ic_chevron_left, R.string.back, tab.canGoBack) { web.goBack() }
-                // At the end of the history there is nowhere to go forward, so the way home takes this place.
-                if (tab.canGoForward) {
-                    BarButton(R.drawable.ic_chevron_right, R.string.forward) { web.goForward() }
-                } else {
-                    BarButton(R.drawable.ic_home, R.string.home, enabled = url.isNotEmpty()) { newAddress = null; web.openStart() }
-                }
-                BarButton(R.drawable.ic_chat, R.string.chat) { model.closePopup(); model.chatOpen = true }
-                Box(Modifier.onGloballyPositioned { tabsButton = it.boundsInRoot() }) {
-                    TabsButton(
-                        tabs.all.size,
-                        onLongClick = {
-                            scope.launch {
-                                growth.snapTo(0f)
-                                growing = openNewTab()
-                                growth.animateTo(1f, Motion.quick())
-                                growing = null
-                            }
-                        },
-                    ) {
-                        model.closePopup()
-                        newAddress = null
-                        tabs.takePicture()
-                        tabsOpen = true
-                    }
-                }
-            }
-        }
-        growing?.let { MovingPage(it, pagePlace, fade = { meltingAt(growth.value) }) { lerp(Rect(tabsButton.center, 1f), pagePlace, growth.value) } }
-        if (tabsOpen) {
-            TabsScreen(
-                tabs.all, tab, pagePlace,
-                onOpen = tabs::show,
-                onClose = tabs::close,
-                onAdd = openNewTab,
-                onClosed = { tabsOpen = false },
+            SitePanel(
+                siteFacts, sites.rules.filter { it.host == siteFacts?.host }.associate { it.access to it.isAllowed },
+                onRule = { access, isAllowed -> siteFacts?.let { sites.setRule(it.host, access, isAllowed) } },
+                onForget = web::forgetSite, onClose = { siteFacts = null },
             )
+            growing?.let { MovingPage(it, pagePlace, fade = { meltingAt(growth.value) }) { lerp(Rect(tabsButton.center, 1f), pagePlace, growth.value) } }
+            if (tabsOpen) {
+                TabsScreen(
+                    tabs.all, tab, pagePlace,
+                    onOpen = tabs::show,
+                    onClose = tabs::close,
+                    onAdd = openNewTab,
+                    onClosed = { tabsOpen = false },
+                )
+            }
         }
     }
 
+    sites.request?.let { SiteRequestDialog(it, tab.isPrivate, sites::answer) }
     model.fileOffer?.let { FileOfferDialog(it, model::decideOnFile) }
     model.explanation?.let {
         ExplanationSheet(
             it, model::closeExplanation, onSay = model::say, onAsk = model::askAboutExplanation, onRetry = model::continueExplanation,
-            onOpenSettings = { model.closeExplanation(); model.openSettings() },
+            onOpenSettings = { model.closeExplanation(); model.openSettings(Screen.SETTINGS_AI) },
         )
     }
     if (model.chatOpen) {
@@ -321,7 +394,7 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
             onRetry = { scope.launch { model.answerChat(web.seenText(model.contextLimit(CHAT_CONTEXT))) } },
             onClear = model::clearChat,
             onClose = { model.chatOpen = false },
-            onOpenSettings = { model.chatOpen = false; model.openSettings() },
+            onOpenSettings = { model.chatOpen = false; model.openSettings(Screen.SETTINGS_AI) },
         )
     }
 }
@@ -329,12 +402,13 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
 @Composable
 private fun BrowserMenu(
     model: BrowserViewModel, onContents: (() -> Unit)?, onRead: (() -> Unit)?, isTranslated: Boolean, onTranslate: (() -> Unit)?,
+    isBookmark: Boolean, onBookmark: (() -> Unit)?, onPrivateTab: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton({ model.refreshDue(); open = true }) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.menu)) }
         DropdownMenu(open, { open = false }) {
-            MenuItems(model, onContents, onRead, isTranslated, onTranslate) { open = false }
+            MenuItems(model, onContents, onRead, isTranslated, onTranslate, isBookmark, onBookmark, onPrivateTab) { open = false }
         }
     }
 }
@@ -342,7 +416,7 @@ private fun BrowserMenu(
 @Composable
 internal fun MenuItems(
     model: BrowserViewModel, onContents: (() -> Unit)?, onRead: (() -> Unit)?, isTranslated: Boolean, onTranslate: (() -> Unit)?,
-    onClose: () -> Unit,
+    isBookmark: Boolean, onBookmark: (() -> Unit)?, onPrivateTab: () -> Unit, onClose: () -> Unit,
 ) {
     @Composable
     fun Item(icon: Int, text: String, onClick: () -> Unit) = DropdownMenuItem(
@@ -360,8 +434,14 @@ internal fun MenuItems(
     }
     Item(R.drawable.ic_words, stringResource(R.string.my_words), model::openWords)
     Item(R.drawable.ic_book, stringResource(R.string.books), model::openBooks)
+    if (onBookmark != null) {
+        if (isBookmark) Item(R.drawable.ic_star, stringResource(R.string.remove_bookmark), onBookmark)
+        else Item(R.drawable.ic_star_border, stringResource(R.string.add_bookmark), onBookmark)
+    }
+    Item(R.drawable.ic_history, stringResource(R.string.history), model::openHistory)
     Item(R.drawable.ic_download, stringResource(R.string.downloads), model::openDownloads)
-    Item(R.drawable.ic_settings, stringResource(R.string.settings), model::openSettings)
+    Item(R.drawable.ic_incognito, stringResource(R.string.new_private_tab), onPrivateTab)
+    Item(R.drawable.ic_settings, stringResource(R.string.settings)) { model.openSettings() }
 }
 
 /** Shows the content while there is a value, and fades it in and out. The last value stays while it goes. */
@@ -458,7 +538,15 @@ private class TabListener(
 
     override fun onPageChanged(page: PageState) {
         if (page.url != tab.url && tab === tabs().current) model.closePopup()
-        if (displayAddress(page.url).first != displayAddress(tab.url).first) tab.icon = null
+        if (displayAddress(page.url).first != displayAddress(tab.url).first) {
+            tab.icon = null
+            tab.bigIcon = null
+        }
+        // A page that is opened again after the app was closed was visited before.
+        if (!tab.isPrivate) {
+            if (page.url != tab.url) model.sites.visited(page.url, page.title)
+            else if (page.title != tab.title) model.sites.renamed(page.url, page.title)
+        }
         tab.url = page.url
         tab.title = page.title
         tab.canGoBack = page.canGoBack
@@ -468,6 +556,20 @@ private class TabListener(
 
     override fun onIcon(icon: Bitmap) {
         tab.icon = icon
+        if (!tab.isPrivate) model.sites.iconCame(tab.url, icon)
+    }
+
+    override fun onBigIcon(address: String) {
+        tab.bigIcon = address
+        if (!tab.isPrivate) model.sites.bigIconAt(tab.url, address)
+    }
+
+    override fun onSiteAsks(request: SiteRequest) {
+        if (tab === tabs().current) model.sites.ask(request, tab.isPrivate) else request.answer(emptySet())
+    }
+
+    override fun onSiteStopsAsking() {
+        if (tab === tabs().current) model.sites.dropRequest()
     }
 
     override fun onProgress(percent: Int) {
@@ -508,18 +610,17 @@ private fun TranslateButton(on: Boolean, isShown: Boolean, modifier: Modifier, o
     ) { Icon(painterResource(R.drawable.ic_translate), stringResource(R.string.translate_on_tap)) }
 }
 
+/** The clock and the other signs at the top stay readable over a private tab, which is dark also on a light phone. */
 @Composable
-private fun EmptyPage(dueCount: Int, onBooks: () -> Unit, onReview: () -> Unit) = Surface(Modifier.fillMaxSize()) {
-    Column(
-        Modifier.padding(32.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Icon(painterResource(R.drawable.ic_book), null, Modifier.size(56.dp), MaterialTheme.colorScheme.primary)
-        Text(stringResource(R.string.empty_title), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-        Text(stringResource(R.string.empty_text), textAlign = TextAlign.Center)
-        FilledTonalButton(onBooks) { Text(stringResource(R.string.books)) }
-        if (dueCount > 0) FilledTonalButton(onReview) { Text(stringResource(R.string.review_count, dueCount)) }
+private fun StatusBarInk(isPrivate: Boolean) {
+    val view = LocalView.current
+    val isDark = isPrivate || isSystemInDarkTheme()
+    SideEffect {
+        val window = (view.context as? Activity)?.window ?: return@SideEffect
+        WindowCompat.getInsetsController(window, view).run {
+            isAppearanceLightStatusBars = !isDark
+            isAppearanceLightNavigationBars = !isDark
+        }
     }
 }
 

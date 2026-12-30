@@ -29,6 +29,7 @@ function Assert-GoodFolder {
     }
     # Голос занимает 0,4 ГБ, и ещё столько же, пока распаковывается.
     if (-not (Test-Voice)) { $need += 1GB }
+    if (-not (Test-Voice $WorldFiles $WorldVoice)) { $need += 0.4GB }
     try { $drive = [IO.DriveInfo]::new($Root); $free = $drive.AvailableFreeSpace } catch { return }
     if ($free -lt $need) {
         $text = 'На диске {0} свободно {1:0.0} ГБ, а нужно {2:0.0} ГБ.' -f $drive.Name, ($free / 1GB), ($need / 1GB)
@@ -76,14 +77,14 @@ try {
 if (-not $pulled) { Stop-WithMessage 'Модель не скачалась. Запустите install.bat ещё раз: загрузка продолжится.' }
 
 # Возвращает $true, если всё скачалось. Без голоса остальное работает, поэтому установка из-за него не останавливается.
-function Install-VoicePart($name, $address, $files) {
-    if (Test-Voice $files) { return $true }
+function Install-VoicePart($name, $address, $files, $folder = $Voice) {
+    if (Test-Voice $files $folder) { return $true }
     $archive = Join-Path $Root "data\$name.tar.bz2"
     & curl.exe -fL --retry 5 -C - -o $archive $address | Out-Host
     if ($LASTEXITCODE -ne 0) { return $false }
     Write-Host 'Распаковываю...'
-    New-Item -ItemType Directory -Force -Path $Voice | Out-Null
-    & $Gate unpack $archive $Voice @files | Out-Host
+    New-Item -ItemType Directory -Force -Path $folder | Out-Null
+    & $Gate unpack $archive $folder @files | Out-Host
     $unpacked = $LASTEXITCODE -eq 0
     # Испорченный архив тоже удаляется, чтобы в следующий раз скачаться заново.
     Remove-Item $archive
@@ -91,18 +92,20 @@ function Install-VoicePart($name, $address, $files) {
 }
 
 $speaks = $false
-if (Test-Voice) {
-    Write-Host '4/4. Голос для чтения уже установлен.' -ForegroundColor Cyan
+if ((Test-Voice) -and (Test-Voice $WorldFiles $WorldVoice)) {
+    Write-Host '4/4. Голоса для чтения уже установлены.' -ForegroundColor Cyan
     $speaks = $true
 } elseif (-not (Test-Path $Gate)) {
-    Write-Host '4/4. Голос не установлен: рядом нет файла llb-gate.exe. Распакуйте архив ещё раз. Если файл снова пропал, его убрал антивирус.' -ForegroundColor Yellow
+    Write-Host '4/4. Голоса не установлены: рядом нет файла llb-gate.exe. Распакуйте архив ещё раз. Если файл снова пропал, его убрал антивирус.' -ForegroundColor Yellow
 } else {
-    Write-Host '4/4. Скачиваю голос для чтения, около 400 МБ...' -ForegroundColor Cyan
+    $size = if (Test-Voice) { 130 } else { 530 }
+    Write-Host "4/4. Скачиваю голоса для чтения, около $size МБ..." -ForegroundColor Cyan
     $site = 'https://github.com/k2-fsa/sherpa-onnx/releases/download'
-    # При смене версии нужно сверить kokoro.go.
+    # При смене версии нужно сверить kokoro.go и supertonic.go.
     $speaks = (Install-VoicePart 'voice' "$site/tts-models/kokoro-multi-lang-v1_0.tar.bz2" $VoiceFiles) -and
-        (Install-VoicePart 'voice-program' "$site/v2.0.4/sherpa-onnx-v2.0.4-win-x64-shared-MT-Release.tar.bz2" $VoiceLibraries)
-    if (-not $speaks) { Write-Host 'Голос не установился. Остальное работает. Чтобы попробовать снова, запустите install.bat ещё раз.' -ForegroundColor Yellow }
+        (Install-VoicePart 'voice-program' "$site/v2.0.4/sherpa-onnx-v2.0.4-win-x64-shared-MT-Release.tar.bz2" $VoiceLibraries) -and
+        (Install-VoicePart 'voice-world' "$site/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2" $WorldFiles $WorldVoice)
+    if (-not $speaks) { Write-Host 'Голоса установились не полностью. Остальное работает. Чтобы попробовать снова, запустите install.bat ещё раз.' -ForegroundColor Yellow }
 }
 
 Write-Host ''

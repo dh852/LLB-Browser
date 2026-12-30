@@ -21,8 +21,6 @@ type pronouncer struct {
 	letters *letterSounds
 }
 
-var errNotEnglish = errors.New("это не английский текст")
-
 // Первым идёт файл с формами слов: словарь голоса важнее и заменяет совпадения.
 func newPronouncer(letters string, dictionaries ...string) (*pronouncer, error) {
 	data, err := os.ReadFile(letters)
@@ -79,7 +77,7 @@ func (p *pronouncer) Sounds(text string) (string, error) {
 		} else {
 			parts, ok := p.split(piece)
 			if !ok {
-				return "", errNotEnglish
+				return "", errOtherLanguage
 			}
 			for i, part := range parts {
 				// В одном слове одно главное ударение: YouTube, werewolf.
@@ -99,7 +97,7 @@ func (p *pronouncer) Sounds(text string) (string, error) {
 		spoken = true
 	}
 	if !spoken {
-		return "", errNotEnglish
+		return "", errOtherLanguage
 	}
 	return out.String(), nil
 }

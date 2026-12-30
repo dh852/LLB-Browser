@@ -48,7 +48,7 @@ func TestSoundsAreTheSameAsOnThePhone(t *testing.T) {
 		}
 	}
 	for _, text := range []string{"кот", "猫", "...", "", "'", "— ?"} {
-		if got, err := p.Sounds(text); !errors.Is(err, errNotEnglish) {
+		if got, err := p.Sounds(text); !errors.Is(err, errOtherLanguage) {
 			t.Errorf("%q: %q %v", text, got, err)
 		}
 	}
@@ -83,16 +83,16 @@ func TestReadsNumbersAsInBooks(t *testing.T) {
 
 type fakeVoice struct{ said []string }
 
-func (f *fakeVoice) Speak(text string, speaker int32) ([]int16, int, error) {
-	f.said = append(f.said, text)
-	if text == "кот" {
-		return nil, 0, errNotEnglish
+func (f *fakeVoice) Speak(text string, speaker int32, language string) ([]int16, int, error) {
+	f.said = append(f.said, text+language)
+	if text == "кот" && language != "ru" {
+		return nil, 0, errOtherLanguage
 	}
 	return []int16{1, -2, 300}, 24000, nil
 }
 
 func readySpeech(voice *fakeVoice) *speech {
-	s := &speech{loaded: make(chan struct{}), busy: make(chan struct{}, 1), voice: voice}
+	s := &speech{loaded: make(chan struct{}), busy: make(chan struct{}, 1), voice: voice, speakers: 53}
 	close(s.loaded)
 	return s
 }
@@ -100,7 +100,7 @@ func readySpeech(voice *fakeVoice) *speech {
 func TestSpeechOverTheDoors(t *testing.T) {
 	voice := &fakeVoice{}
 	a := newAccess(t)
-	front := httptest.NewServer(internetDoor(a, nil, readySpeech(voice)))
+	front := httptest.NewServer(internetDoor(a, nil, voices{englishPath: readySpeech(voice)}))
 	defer front.Close()
 	if status, _ := ask(t, "POST", front.URL+"/speech", "", `{"text":"cat"}`); status != http.StatusUnauthorized || len(voice.said) > 0 {
 		t.Error("without the key", status)
@@ -120,14 +120,18 @@ func TestSpeechOverTheDoors(t *testing.T) {
 	if status, _ := ask(t, "GET", front.URL+"/speech", key, ""); status != 200 {
 		t.Error("GET", status)
 	}
+	// Второй голос ещё не скачан.
+	if status, _ := ask(t, "POST", front.URL+"/speech/world", key, `{"text":"кот","language":"ru"}`); status != 404 {
+		t.Error("no second voice", status)
+	}
 
 	// Дома ключ не нужен, но сайт из браузера войти не может.
-	home := httptest.NewServer(&homeDoor{speech: readySpeech(voice)})
+	home := httptest.NewServer(&homeDoor{voices: voices{englishPath: readySpeech(voice), worldPath: readySpeech(voice)}})
 	defer home.Close()
 	if status, _ := ask(t, "GET", home.URL+"/speech", "", ""); status != 404 {
 		t.Error("a site at home", status)
 	}
-	for path, want := range map[string]int{"/speech": 200, "/pair": 404} {
+	for path, want := range map[string]int{"/speech": 200, "/speech/world": 200, "/speech/x": 404, "/pair": 404} {
 		r, _ := http.NewRequest("GET", home.URL+path, nil)
 		r.Header.Set("X-LLB-Phone", strings.Repeat("p", 20))
 		response, err := http.DefaultClient.Do(r)
@@ -216,7 +220,7 @@ func TestRealVoice(t *testing.T) {
 		"In 1984, on the 21st of May, Hermione’s cat ran 3.5 miles; nobody saw it — not even Xaden...",
 	} {
 		start := time.Now()
-		samples, rate, err := k.Speak(text, 3)
+		samples, rate, err := k.Speak(text, 3, "en")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -239,5 +243,28 @@ func TestRealVoice(t *testing.T) {
 				os.WriteFile(filepath.Join(out, string(rune('0'+i))+name+".wav"), wav, 0o600)
 			}
 		}
+	}
+}
+
+// Запускается, только если рядом есть настоящий голос: LLB_VOICE=папка go test -run RealWorld -v
+func TestRealWorldVoice(t *testing.T) {
+	dir := os.Getenv("LLB_VOICE")
+	if dir == "" || !isWorldInstalled(dir) {
+		t.Skip("нет голоса")
+	}
+	s, err := openSupertonic(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Speak("Hej", 3, "xx"); !errors.Is(err, errOtherLanguage) {
+		t.Error(err)
+	}
+	for _, speaker := range []int32{3, 5, 7, 8} {
+		start := time.Now()
+		samples, rate, err := s.Speak("Он закрыл за собой дверь и прислушался: по крыше стучал дождь, а в доме было тихо.", speaker, "ru")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("%.1f s of sound in %.1f s", float64(len(samples))/float64(rate), time.Since(start).Seconds())
 	}
 }

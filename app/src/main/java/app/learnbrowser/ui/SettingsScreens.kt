@@ -1,0 +1,147 @@
+package app.learnbrowser.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import app.learnbrowser.BrowserViewModel
+import app.learnbrowser.R
+import app.learnbrowser.Screen
+import app.learnbrowser.data.SiteRule
+
+@Composable
+fun SettingsScreen(model: BrowserViewModel, onBack: () -> Unit) = SubScreen(stringResource(R.string.settings), onBack) {
+    val languages = model.languages ?: return@SubScreen
+    Column(Modifier.verticalScroll(rememberScrollState())) {
+        PartRow(
+            R.drawable.ic_globe, stringResource(R.string.settings_languages),
+            "${languages.target.displayName()} → ${languages.native.displayName()}",
+        ) { model.openSettings(Screen.SETTINGS_LANGUAGES) }
+        PartRow(
+            R.drawable.ic_computer, stringResource(R.string.settings_ai),
+            stringResource(if (model.computer != null) R.string.settings_ai_on else R.string.settings_ai_off),
+        ) { model.openSettings(Screen.SETTINGS_AI) }
+        PartRow(
+            R.drawable.ic_voice, stringResource(R.string.voices), stringResource(R.string.voices_note),
+        ) { model.openSettings(Screen.SETTINGS_VOICE) }
+        PartRow(
+            R.drawable.ic_shield, stringResource(R.string.settings_privacy), stringResource(R.string.settings_privacy_note),
+        ) { model.openSettings(Screen.SETTINGS_PRIVACY) }
+        val context = LocalContext.current
+        val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
+        Text(
+            stringResource(R.string.version, version), Modifier.padding(horizontal = 24.dp, vertical = 20.dp),
+            MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
+
+@Composable
+private fun PartRow(icon: Int, title: String, note: String, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 24.dp, vertical = 16.dp),
+    Arrangement.spacedBy(20.dp), Alignment.CenterVertically,
+) {
+    Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.primary)
+    Column(Modifier.weight(1f)) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(note, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Icon(painterResource(R.drawable.ic_chevron_right), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun Part(title: Int, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) = SubScreen(stringResource(title), onBack) {
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(14.dp), content = content)
+}
+
+@Composable
+fun LanguageSettings(model: BrowserViewModel, onBack: () -> Unit) = Part(R.string.settings_languages, onBack) {
+    val languages = model.languages ?: return@Part
+    // A language equal to the other one swaps the two instead of being refused.
+    LanguagePicker(stringResource(R.string.target_language), languages.target) {
+        model.chooseLanguages(it, if (it == languages.native) languages.target else languages.native)
+    }
+    LanguagePicker(stringResource(R.string.native_language), languages.native) {
+        model.chooseLanguages(if (it == languages.target) languages.native else languages.target, it)
+    }
+    LanguageNote(same = false)
+}
+
+@Composable
+fun AiSettings(model: BrowserViewModel, onBack: () -> Unit) = Part(R.string.settings_ai, onBack) {
+    Text(stringResource(R.string.ai_note), style = MaterialTheme.typography.bodyMedium)
+    OutlinedButton(model::openGuide) { Text(stringResource(R.string.open_guide)) }
+    ComputerSection(
+        model.computer, model.models, model.search, model.worksAway,
+        model::findComputer, model::connectTo, model::chooseModel, model::forgetComputer,
+    )
+}
+
+@Composable
+fun PrivacySettings(model: BrowserViewModel, onBack: () -> Unit) = Part(R.string.settings_privacy, onBack) {
+    val sites = model.sites
+    PrivacyContent(
+        sites.keepsHistory, sites.foreignCookies, sites.warnsOfDanger, sites.rules,
+        sites::keepHistory, sites::allowForeignCookies, sites::warnOfDanger, onForgetRule = { sites.setRule(it.host, it.access, null) }, sites::clear,
+    )
+}
+
+@Composable
+fun ColumnScope.PrivacyContent(
+    keepsHistory: Boolean, foreignCookies: Boolean, warnsOfDanger: Boolean, rules: List<SiteRule>,
+    onHistory: (Boolean) -> Unit, onForeignCookies: (Boolean) -> Unit, onDanger: (Boolean) -> Unit, onForgetRule: (SiteRule) -> Unit,
+    onClear: (history: Boolean, cookies: Boolean, cache: Boolean) -> Unit,
+) {
+    var clearing by remember { mutableStateOf(false) }
+    OutlinedButton({ clearing = true }) { Text(stringResource(R.string.clear_data)) }
+    Option(R.string.keep_history, R.string.keep_history_note, keepsHistory, onHistory)
+    Option(R.string.foreign_cookies, R.string.foreign_cookies_note, foreignCookies, onForeignCookies)
+    Option(R.string.warn_of_danger, R.string.warn_of_danger_note, warnsOfDanger, onDanger)
+    Text(stringResource(R.string.site_access), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium)
+    if (rules.isEmpty()) Text(stringResource(R.string.no_rules), style = MaterialTheme.typography.bodyMedium)
+    for (rule in rules) Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(painterResource(rule.access.icon), null, tint = MaterialTheme.colorScheme.primary)
+        Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+            Text(rule.host)
+            Text(
+                "${rule.access.title()}: ${ruleText(rule.isAllowed).lowercase()}",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        BarButton(R.drawable.ic_close, R.string.delete) { onForgetRule(rule) }
+    }
+    if (clearing) ClearDialog({ clearing = false }, onClear)
+}
+
+@Composable
+private fun Option(title: Int, note: Int, on: Boolean, onChange: (Boolean) -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(role = Role.Switch) { onChange(!on) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
+) {
+    Column(Modifier.weight(1f).padding(end = 16.dp)) {
+        Text(stringResource(title), style = MaterialTheme.typography.bodyLarge)
+        Text(stringResource(note), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Switch(on, null)
+}

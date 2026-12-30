@@ -10,11 +10,16 @@ import (
 	"github.com/ebitengine/purego"
 )
 
-// Kokoro через библиотеку sherpa-onnx. Она загружается во время работы: без голоса программа обходится без неё.
+// Библиотека sherpa-onnx. Она загружается во время работы: без голосов программа обходится без неё.
+type engine struct {
+	handle   uintptr
+	generate func(engine uintptr, text string, config *generationConfig, callback, arg uintptr) *generatedAudio
+	free     func(*generatedAudio)
+}
+
+// Читает по-английски.
 type kokoro struct {
-	engine      uintptr
-	generate    func(engine uintptr, text string, config *generationConfig, callback, arg uintptr) *generatedAudio
-	free        func(*generatedAudio)
+	*engine
 	pronouncing *pronouncer
 }
 
@@ -50,7 +55,9 @@ type ttsConfig struct {
 		_ [7]*byte
 		_ int32
 	}
-	supertonic   [7]*byte
+	supertonic struct {
+		duration, text, vector, vocoder, settings, letters, styles *byte
+	}
 	ruleFsts     *byte
 	maxSentences int32
 	ruleFars     *byte
@@ -101,50 +108,66 @@ func openKokoro(dir, words string) (*kokoro, error) {
 	if err != nil {
 		return nil, err
 	}
-	var library uintptr
-	for _, name := range voiceLibraries {
-		if library, err = openLibrary(filepath.Join(dir, name)); err != nil {
-			return nil, err
-		}
-	}
-	k := &kokoro{pronouncing: pronouncing}
-	var create func(*ttsConfig) uintptr
-	purego.RegisterLibFunc(&create, library, "SherpaOnnxCreateOfflineTts")
-	purego.RegisterLibFunc(&k.generate, library, "SherpaOnnxOfflineTtsGenerateWithConfig")
-	purego.RegisterLibFunc(&k.free, library, "SherpaOnnxDestroyOfflineTtsGeneratedAudio")
-
-	config := &ttsConfig{threads: int32(min(max(runtime.NumCPU()/2, 1), 6)), provider: cString("cpu"), maxSentences: 1, silenceScale: 0.2}
+	config := &ttsConfig{}
 	config.kokoro.model = cString(filepath.Join(dir, voiceModel))
 	config.kokoro.voices = cString(filepath.Join(dir, voiceStyles))
 	config.kokoro.tokens = cString(filepath.Join(dir, voiceTokens))
 	config.kokoro.lexicon = cString(lexicon)
 	config.kokoro.lengthScale = 1
-	k.engine = create(config)
+	engine, err := openEngine(dir, config)
+	if err != nil {
+		return nil, err
+	}
+	return &kokoro{engine, pronouncing}, nil
+}
+
+// В dir лежит библиотека.
+func openEngine(dir string, config *ttsConfig) (*engine, error) {
+	var library uintptr
+	var err error
+	for _, name := range voiceLibraries {
+		if library, err = openLibrary(filepath.Join(dir, name)); err != nil {
+			return nil, err
+		}
+	}
+	e := &engine{}
+	var create func(*ttsConfig) uintptr
+	purego.RegisterLibFunc(&create, library, "SherpaOnnxCreateOfflineTts")
+	purego.RegisterLibFunc(&e.generate, library, "SherpaOnnxOfflineTtsGenerateWithConfig")
+	purego.RegisterLibFunc(&e.free, library, "SherpaOnnxDestroyOfflineTtsGeneratedAudio")
+	config.threads = int32(min(max(runtime.NumCPU()/2, 1), 6))
+	config.provider = cString("cpu")
+	config.maxSentences = 1
+	config.silenceScale = 0.2
+	e.handle = create(config)
 	runtime.KeepAlive(config)
-	if k.engine == 0 {
+	if e.handle == 0 {
 		return nil, errors.New("голос не загрузился")
 	}
-	return k, nil
+	return e, nil
 }
 
 // Звук и его частота. Одновременно можно озвучивать только один текст.
-func (k *kokoro) Speak(text string, speaker int32) ([]int16, int, error) {
+func (k *kokoro) Speak(text string, speaker int32, _ string) ([]int16, int, error) {
 	sounds, err := k.pronouncing.Sounds(text)
 	if err != nil {
 		return nil, 0, err
 	}
 	points := []int32([]rune(sounds))
 	length := int32(len(points))
-	config := &generationConfig{
+	defer runtime.KeepAlive(points)
+	return k.make("", &generationConfig{
 		silenceScale: 0.2, speed: 1, speaker: speaker, phonemes: &points[0], phonemeLengths: &length, phonemeSentences: 1,
-	}
-	audio := k.generate(k.engine, "", config, 0, 0)
+	})
+}
+
+func (e *engine) make(text string, config *generationConfig) ([]int16, int, error) {
+	audio := e.generate(e.handle, text, config, 0, 0)
 	runtime.KeepAlive(config)
-	runtime.KeepAlive(points)
 	if audio == nil {
 		return nil, 0, errors.New("голос не ответил")
 	}
-	defer k.free(audio)
+	defer e.free(audio)
 	if audio.count <= 0 {
 		return nil, 0, errors.New("пустой звук")
 	}

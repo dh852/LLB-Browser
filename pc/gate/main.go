@@ -1,5 +1,5 @@
 // Впускает телефон к ИИ на этом компьютере через интернет: только с секретным ключом и только к модели и голосу.
-// Ещё она озвучивает английский текст, дома и вне дома.
+// Ещё она озвучивает текст, дома и вне дома.
 //
 // Адрес в интернете даёт Tailscale Funnel. Он встроен в эту программу, ставить Tailscale отдельно не нужно.
 package main
@@ -110,18 +110,25 @@ func run(ctx context.Context, dir, voiceDir, words string) error {
 	}
 	defer closeJournal()
 
-	var voice *speech
-	if isVoiceInstalled(voiceDir) {
-		voice = startSpeech(func() (*kokoro, error) { return openKokoro(voiceDir, words) }, func(err error) {
+	ready := func(name string) func(error) {
+		return func(err error) {
 			if err != nil {
-				journal.Printf("голос: %v", err)
-				fmt.Println("Голос для чтения не запустился:", err)
+				journal.Printf("%s: %v", name, err)
+				fmt.Println(name, "не запустился:", err)
 				return
 			}
-			fmt.Println("Голос для чтения готов.")
-		})
+			fmt.Println(name, "готов.")
+		}
 	}
-	home := &homeDoor{speech: voice}
+	voices := voices{}
+	if isVoiceInstalled(voiceDir) {
+		// В Kokoro 1.0 53 голоса.
+		voices[englishPath] = startSpeech(53, func() (speaking, error) { return openKokoro(voiceDir, words) }, ready("Английский голос для чтения"))
+		if isWorldInstalled(voiceDir) {
+			voices[worldPath] = startSpeech(10, func() (speaking, error) { return openSupertonic(voiceDir) }, ready("Голос для русского и других языков"))
+		}
+	}
+	home := &homeDoor{voices: voices}
 	// Доступ вне дома есть только после away.bat.
 	accessFile := filepath.Join(dir, "access.json")
 	if _, err := os.Stat(accessFile); err == nil {
@@ -171,7 +178,7 @@ func runAway(ctx context.Context, dir string, home *homeDoor, journal *log.Logge
 	}
 	home.SetAddress(address)
 	go newCheck(address, tunnel.Certificate, journal).Run(ctx)
-	return newServer(internetDoor(home.access, target, home.speech), journal).Serve(listener)
+	return newServer(internetDoor(home.access, target, home.voices), journal).Serve(listener)
 }
 
 func newServer(handler http.Handler, journal *log.Logger) *http.Server {

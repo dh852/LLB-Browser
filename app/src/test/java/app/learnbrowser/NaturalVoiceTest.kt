@@ -7,8 +7,6 @@ import app.learnbrowser.data.Speaker
 import app.learnbrowser.data.Speaking
 import app.learnbrowser.data.Speech
 import app.learnbrowser.data.Voice
-import app.learnbrowser.data.VoiceSpeed
-import app.learnbrowser.data.measureVoice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -109,20 +107,6 @@ class NaturalVoiceTest {
         assertEquals(listOf(0.5f, -1f), small["street", Speaker.HEART]!!.samples.map { Math.round(it * 100) / 100f })
         folder.listFiles()!!.forEach { it.writeText("x") }
         assertEquals(null, small["street", Speaker.HEART])
-    }
-
-    @Test
-    fun `the speed is counted for ten seconds of speech`() {
-        var now = 0L
-        fun start(threads: Int) = object : Speaking {
-            override fun speak(text: String, speaker: Speaker): Speech {
-                now += 6000L / threads
-                return Speech(FloatArray(48000), 24000)
-            }
-            override fun close() { log += "closed $threads" }
-        }
-        assertEquals(listOf(VoiceSpeed(2, 15f), VoiceSpeed(4, 7.5f)), measureVoice(Speaker.HEART, ::start) { now })
-        assertEquals(listOf("closed 2", "closed 4"), log)
     }
 
     @Test

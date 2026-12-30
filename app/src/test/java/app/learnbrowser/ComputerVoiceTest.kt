@@ -31,8 +31,8 @@ class ComputerVoiceTest {
     @Before fun before() { home.start(); internet.start() }
     @After fun after() { home.close(); internet.close() }
 
-    private fun voice() = ComputerVoice(
-        { Computer("${home.hostName}:11434", "m") }, { away }, { "phone-id" }, { network }, home.port, { time },
+    private fun voice(path: String = ComputerVoice.ENGLISH) = ComputerVoice(
+        { Computer("${home.hostName}:11434", "m") }, { away }, { "phone-id" }, { network }, home.port, path, { time },
     )
     private fun sound(vararg bytes: Int) =
         MockResponse.Builder().addHeader("X-Rate", "24000").body(Buffer().apply { bytes.forEach(::writeByte) }).build()
@@ -103,5 +103,16 @@ class ComputerVoiceTest {
         assertNull(voice.speak("кот", 3))
         assertNull(voice.problem)
         assertTrue(voice.isWorthAsking)
+    }
+
+    @Test
+    fun `the voice for other languages has its own address`() = runBlocking {
+        home.enqueue(sound(1, 0))
+        assertTrue(voice(ComputerVoice.WORLD).speak("кот", 7, language = "ru") != null)
+        val request = home.takeRequest()
+        assertEquals("/speech/world", request.url.encodedPath)
+        val body = JSONObject(request.body!!.utf8())
+        assertEquals("ru", body.getString("language"))
+        assertEquals(7, body.getInt("speaker"))
     }
 }

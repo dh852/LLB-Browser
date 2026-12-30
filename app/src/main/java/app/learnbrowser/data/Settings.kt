@@ -42,6 +42,20 @@ class Settings(context: Context) {
         putInt("current_tab", current)
     }
 
+    var keepsHistory: Boolean
+        get() = prefs.getBoolean("keeps_history", true)
+        set(value) = prefs.edit { putBoolean("keeps_history", value) }
+
+    /** Human checks such as Cloudflare's do not pass without cookies of other sites. */
+    var foreignCookies: Boolean
+        get() = prefs.getBoolean("foreign_cookies", true)
+        set(value) = prefs.edit { putBoolean("foreign_cookies", value) }
+
+    /** Google's list of dangerous sites, which the system checks by itself. */
+    var warnsOfDanger: Boolean
+        get() = prefs.getBoolean("warns_of_danger", true)
+        set(value) = prefs.edit { putBoolean("warns_of_danger", value) }
+
     /** The natural voice for English, or null for the voice of the phone. */
     var speaker: Speaker?
         get() = prefs.getString("speaker", null)?.let { name -> Speaker.entries.firstOrNull { it.name == name } }
