@@ -1,15 +1,15 @@
 package app.learnbrowser.data
 
 import android.app.DownloadManager
-import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.webkit.CookieManager
 import android.webkit.MimeTypeMap
+import androidx.core.content.edit
 import androidx.core.net.toUri
+import app.learnbrowser.files.Folder
 
 /** A file that a page offers to save. */
 data class FileOffer(val url: String, val name: String, val size: Long, val type: String, val userAgent: String, val page: String?) {
@@ -17,35 +17,43 @@ data class FileOffer(val url: String, val name: String, val size: Long, val type
     val canBeSaved get() = url.startsWith("https://") || url.startsWith("http://")
 }
 
-data class SavedFile(val id: Long, val name: String, val state: State, val done: Long, val size: Long, val type: String) {
+/** A line in the system's list of downloads. [path] is known when the file is there. */
+data class SavedFile(
+    val id: Long, val name: String, val state: State, val done: Long, val size: Long, val type: String, val path: String? = null, val time: Long = 0,
+) {
     enum class State { RUNNING, WAITING, DONE, FAILED }
-
-    val isBook get() = BOOK_NAME.containsMatchIn(name) || type == "application/epub+zip"
-
-    private companion object {
-        val BOOK_NAME = Regex("\\.(epub|fb2|fb2\\.zip)$", RegexOption.IGNORE_CASE)
-    }
 }
 
-/** Files saved from pages. The system loads them, so that they go on when the app is closed, and keeps their list. */
+/**
+ * Loads files from pages. The system does it, so that it goes on when the app is closed.
+ * Then [app.learnbrowser.files.FileStore] puts them where the reader wanted them.
+ */
 class Downloads(private val context: Context) {
     private val manager get() = context.getSystemService(DownloadManager::class.java)
 
-    fun start(offer: FileOffer) {
+    private val targets = context.getSharedPreferences("download_targets", Context.MODE_PRIVATE)
+
+    /** Where the reader wants the file, or null when nothing was said about it. */
+    fun targetOf(id: Long): Folder? = targets.getString("$id", null)?.let(Folder::parse)
+
+    fun start(offer: FileOffer, folder: Folder) {
         val request = DownloadManager.Request(offer.url.toUri())
             .setTitle(offer.name)
+            .setDescription("")
             .setMimeType(offer.type)
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             .addRequestHeader("User-Agent", offer.userAgent)
         CookieManager.getInstance().getCookie(offer.url)?.let { request.addRequestHeader("Cookie", it) }
         offer.page?.let { request.addRequestHeader("Referer", it) }
-        // Before Android 10 the common folder needs a permission of its own.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        // Before Android 10 the system does not load straight into the common folder without a permission.
+        val isDirect = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && (folder == Folder.DEVICE || context.getExternalFilesDir(null) == null)
+        if (isDirect) {
             request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, offer.name)
         } else {
-            request.setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, offer.name)
+            request.setDestinationInExternalFilesDir(context, INCOMING, offer.name)
         }
-        manager.enqueue(request)
+        val id = manager.enqueue(request)
+        if (!isDirect) targets.edit { putString("$id", folder.toString()) }
     }
 
     /** Newest first. Knows only about files saved by this app. */
@@ -68,40 +76,26 @@ class Downloads(private val context: Context) {
                         rows.getLong(column(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)),
                         rows.getLong(column(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)),
                         rows.getString(column(DownloadManager.COLUMN_MEDIA_TYPE)).orEmpty(),
+                        rows.getString(column(DownloadManager.COLUMN_LOCAL_URI))?.toUri()?.takeIf { it.scheme == "file" }?.path,
+                        rows.getColumnIndex(DownloadManager.COLUMN_LAST_MODIFIED_TIMESTAMP).let { if (it < 0) 0 else rows.getLong(it) },
                     ),
                 )
             }
         }.sortedByDescending { it.id }
     }.orEmpty()
 
-    /** Also stops the file that is still being loaded. */
-    fun remove(file: SavedFile) {
-        manager.remove(file.id)
+    /** Also stops a file that is still being loaded, and deletes one that is still in its place. */
+    fun remove(id: Long) {
+        manager.remove(id)
+        targets.edit { remove("$id") }
     }
 
-    fun addressOf(file: SavedFile): Uri? = manager.getUriForDownloadedFile(file.id)
-
-    /** Shows the file in another app, or the system's list of files when no app takes it. */
-    fun open(file: SavedFile): Boolean {
-        val address = addressOf(file) ?: return false
-        val view = Intent(Intent.ACTION_VIEW).setDataAndType(address, file.type.ifEmpty { "*/*" })
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        // Only the system may offer to install an app.
-        val isApp = file.type == APP_TYPE || file.name.endsWith(".apk", ignoreCase = true)
-        return (!isApp && start(view)) || start(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
-    }
-
-    private fun start(intent: Intent) = try {
-        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        true
-    } catch (_: ActivityNotFoundException) {
-        false
-    }
+    fun addressOf(id: Long): Uri? = manager.getUriForDownloadedFile(id)
 
     companion object {
         /** Marks what the app loads for itself. */
         const val OWN_PART = "app-part"
-        private const val APP_TYPE = "application/vnd.android.package-archive"
+        private const val INCOMING = "incoming"
 
         fun offer(url: String, disposition: String?, type: String?, size: Long, userAgent: String, page: String?): FileOffer {
             val clean = type.orEmpty().substringBefore(';').trim().lowercase()

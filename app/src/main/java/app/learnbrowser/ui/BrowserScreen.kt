@@ -431,7 +431,7 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
     }
 
     sites.request?.let { SiteRequestDialog(it, tab.isPrivate, sites::answer) }
-    model.fileOffer?.let { FileOfferDialog(it, model::decideOnFile) }
+    model.fileOffer?.let { FileOfferDialog(it, model.files, model::decideOnFile) }
     model.explanation?.let {
         ExplanationSheet(
             it, model::closeExplanation, onSay = model::say, onAsk = model::askAboutExplanation, onRetry = model::continueExplanation,

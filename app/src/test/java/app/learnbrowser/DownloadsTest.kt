@@ -1,7 +1,7 @@
 package app.learnbrowser
 
 import app.learnbrowser.data.Downloads
-import app.learnbrowser.data.SavedFile
+import app.learnbrowser.files.Entry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -40,9 +40,9 @@ class DownloadsTest {
 
     @Test
     fun `books are recognised by name`() {
-        fun file(name: String, type: String = "") = SavedFile(1, name, SavedFile.State.DONE, 1, 1, type)
-        assertTrue(listOf("a.epub", "a.FB2", "a.fb2.zip").all { file(it).isBook })
-        assertTrue(file("noname", "application/epub+zip").isBook)
-        assertFalse(file("a.zip").isBook)
+        fun isBook(name: String, type: String = "") = Entry.isBook(name, type)
+        assertTrue(listOf("a.epub", "a.FB2", "a.fb2.zip").all { isBook(it) })
+        assertTrue(isBook("noname", "application/epub+zip"))
+        assertFalse(isBook("a.zip"))
     }
 }

@@ -27,7 +27,6 @@ import app.learnbrowser.books.Book
 import app.learnbrowser.books.BookException
 import app.learnbrowser.books.BookPages
 import app.learnbrowser.books.BookStore
-import app.learnbrowser.data.Downloads
 import app.learnbrowser.data.FileOffer
 import app.learnbrowser.data.KokoroSpeaking
 import app.learnbrowser.data.Language
@@ -38,7 +37,6 @@ import app.learnbrowser.data.PhoneVoice
 import app.learnbrowser.data.QuickTranslator
 import app.learnbrowser.data.Recall
 import app.learnbrowser.data.SamplePlayer
-import app.learnbrowser.data.SavedFile
 import app.learnbrowser.data.SavedWord
 import app.learnbrowser.data.LanguageFinder
 import app.learnbrowser.data.Settings
@@ -56,6 +54,8 @@ import app.learnbrowser.web.SavedTab
 import app.learnbrowser.web.TranslatedPage
 import java.io.IOException
 import java.time.LocalDate
+import app.learnbrowser.files.FilesModel
+import app.learnbrowser.files.Folder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -125,7 +125,6 @@ class BrowserViewModel(
     private val worldVoice: ComputerVoice? = null,
     /** Its own one: a page in a third language must not take the packs away from the words. */
     private val pageTranslator: QuickTranslator = translator,
-    private val downloads: Downloads = Downloads(application),
     val bookPages: BookPages = BookPages(application, BookStore(application)),
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val today: () -> Long = { LocalDate.now().toEpochDay() },
@@ -179,8 +178,6 @@ class BrowserViewModel(
     /** The file that the page offers, until the reader decides. */
     var fileOffer by mutableStateOf<FileOffer?>(null)
         private set
-    var files by mutableStateOf(emptyList<SavedFile>())
-        private set
     var speaker by mutableStateOf(settings.speaker)
         private set
     var packState by mutableStateOf(voicePack.currentState())
@@ -211,6 +208,7 @@ class BrowserViewModel(
     private val languageFinder = LanguageFinder()
     val aloud = AloudModel(application, viewModelScope, settings, aloudPack, computerVoice, worldVoice, finder = languageFinder) { listOfNotNull(languages?.target, languages?.native) }
 
+    val files = FilesModel(application, viewModelScope, io, onBook = ::addBook)
     val sites = Sites(application, settings, viewModelScope, io)
     val suggestions = Suggestions(settings, sites, io)
 
@@ -478,32 +476,16 @@ class BrowserViewModel(
         fileOffer = offer
     }
 
-    /** False when it is known beforehand that the file cannot be saved. */
-    fun decideOnFile(save: Boolean) {
+    /** [folder] is null when the file is not wanted. */
+    fun decideOnFile(folder: Folder?) {
         val offer = fileOffer ?: return
         fileOffer = null
-        if (save && offer.canBeSaved) downloads.start(offer)
+        if (folder != null && offer.canBeSaved) files.save(offer, folder)
     }
 
     fun openDownloads() {
-        refreshDownloads()
+        files.open()
         screen = Screen.DOWNLOADS
-    }
-
-    fun refreshDownloads() {
-        files = downloads.all()
-    }
-
-    /** Books open in the reader, other files in other apps. False when there is nothing to open the file with. */
-    fun openFile(file: SavedFile): Boolean {
-        if (!file.isBook) return downloads.open(file)
-        addBook(downloads.addressOf(file) ?: return false)
-        return true
-    }
-
-    fun removeFile(file: SavedFile) {
-        downloads.remove(file)
-        files = files - file
     }
 
     private val samples = SamplePlayer(application)
@@ -570,6 +552,7 @@ class BrowserViewModel(
             screen == Screen.REVIEW && reviewFromWords -> openWords()
             screen == Screen.GUIDE -> screen = Screen.SETTINGS_AI
             screen in PARTS -> screen = Screen.SETTINGS
+            screen == Screen.DOWNLOADS && files.back() -> Unit
             else -> screen = Screen.BROWSER
         }
     }
