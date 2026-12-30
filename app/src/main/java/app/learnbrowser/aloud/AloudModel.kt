@@ -1,6 +1,7 @@
 package app.learnbrowser.aloud
 
 import android.content.Context
+import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.getValue
@@ -10,8 +11,12 @@ import androidx.compose.runtime.setValue
 import app.learnbrowser.ai.ComputerVoice
 import app.learnbrowser.data.Language
 import app.learnbrowser.data.PackState
+import app.learnbrowser.data.SamplePhrases
+import app.learnbrowser.data.SamplePlayer
 import app.learnbrowser.data.Settings
 import app.learnbrowser.data.Speaker
+import app.learnbrowser.data.Speech
+import app.learnbrowser.data.SpeechPlayer
 import app.learnbrowser.data.VoicePack
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -20,6 +25,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -45,12 +51,15 @@ class AloudModel(
     private val computer: ComputerVoice?,
     /** The other voice of the computer, for the languages of [SupertonicVoice]. */
     private val worldComputer: ComputerVoice?,
+    val own: OwnVoices = OwnVoices(context),
     private val likely: () -> List<Language>,
 ) {
     private val maker = Dispatchers.Default.limitedParallelism(1)
     /** Outlives the screen for a moment, to give the memory of the voice back. */
     private val cleaning = CoroutineScope(SupervisorJob() + maker)
     private var natural: SupertonicVoice? = null
+    /** The voice of the reader that was used last, by its number. */
+    private var ownEngine: Pair<Int, OwnAloudVoice>? = null
     private val phone = PhoneAloudVoice(context)
     private var page: AloudPage? = null
 
@@ -85,6 +94,7 @@ class AloudModel(
     }
 
     fun start(text: AloudText, page: AloudPage) {
+        stopSample()
         this.page?.hide()
         this.page = page
         val sample = text.pieces.drop(text.first).take(20).joinToString(" ")
@@ -154,6 +164,69 @@ class AloudModel(
         else -> Distant.OFF
     }
 
+    /** The voice whose sample is being made. */
+    var listening by mutableStateOf<Pair<Language, Int>?>(null)
+        private set
+    private var sampleJob: Job? = null
+    private val recordings = SamplePlayer(context)
+    private val player = SpeechPlayer()
+
+    /** Lets the reader hear [voice], a number like that of [voiceFor]. No other voice takes its place. */
+    fun listen(language: Language, voice: Int, onFailure: () -> Unit) {
+        stopSample()
+        reader.pause()
+        if (voice in Settings.ON_COMPUTER until Settings.OWN) return recordings.play(Speaker.entries[voice - Settings.ON_COMPUTER])
+        val asked = language to voice
+        listening = asked
+        sampleJob = scope.launch {
+            try {
+                val sound = withContext(maker) { orNull { sampleOf(language, voice) } }
+                if (sound == null) onFailure()
+                else player.play(Speech(FloatArray(sound.samples.size) { sound.samples[it] / 32767f }, sound.rate))
+            } finally {
+                if (listening == asked) listening = null
+            }
+            delay(REST_MS)
+            // The voices take a lot of memory.
+            if (state == null) withContext(maker) { release() }
+        }
+    }
+
+    fun stopSample() {
+        sampleJob?.cancel()
+        listening = null
+        recordings.stop()
+        player.stop()
+    }
+
+    private suspend fun sampleOf(language: Language, voice: Int): Sound? {
+        val text = SamplePhrases.of(language)
+        return when {
+            voice < 0 -> phone.make(text, language, 0)
+            voice >= Settings.OWN -> makeOwn(text, language, voice - Settings.OWN)
+            else -> (if (hasComputer) worldComputer?.speak(text, voice, language = language.code)?.let { Sound(it.samples, it.rate, emptyList()) } else null)
+                ?: if (pack.isReady) makeNatural(text, language, voice) else null
+        }
+    }
+
+    /** Adds a voice for this language from files and chooses it. */
+    fun addOwn(files: List<Uri>, language: Language) {
+        scope.launch { own.add(files, language)?.let { chooseVoice(language, Settings.OWN + it.id) } }
+    }
+
+    fun removeOwn(voice: OwnVoice) {
+        stopSample()
+        val wasChosen = voiceFor(voice.language) == Settings.OWN + voice.id
+        scope.launch {
+            withContext(maker) { closeOwn() }
+            own.remove(voice)
+            if (wasChosen) {
+                settings.forgetAloudVoice(voice.language)
+                chooseVoice(voice.language, settings.aloudVoice(voice.language))
+            }
+        }
+    }
+
     private var held = false
 
     /** The reader looks at a translation, so the reading waits until that is closed. */
@@ -197,17 +270,25 @@ class AloudModel(
     }
 
     /** On the thread of [maker]. */
-    private suspend fun make(text: String, textLanguage: Language?): Sound? = try {
+    private suspend fun make(text: String, textLanguage: Language?): Sound? = orNull {
         val language = languageOf(text, textLanguage, likely())
         var chosen = settings.aloudVoice(language)
+        if (chosen >= Settings.OWN) {
+            orNull { makeOwn(text, language, chosen - Settings.OWN) }?.let { return@orNull it }
+            chosen = if (language.code in SupertonicVoice.LANGUAGES) SupertonicVoice.voicesFor(language).first() else -1
+        }
         if (chosen >= Settings.ON_COMPUTER) {
-            readByComputer(computer, text, Speaker.entries[chosen - Settings.ON_COMPUTER].id, null)?.let { return it }
+            readByComputer(computer, text, Speaker.entries[chosen - Settings.ON_COMPUTER].id, null)?.let { return@orNull it }
             chosen = SupertonicVoice.voicesFor(language).first()
         } else if (chosen >= 0 && hasComputer && language.code in SupertonicVoice.LANGUAGES) {
             // The same voice, only quicker, so the phone goes on with it when the computer is off.
-            readByComputer(worldComputer, text, chosen, language.code)?.let { return it }
+            readByComputer(worldComputer, text, chosen, language.code)?.let { return@orNull it }
         }
         (if (chosen >= 0 && pack.isReady) makeNatural(text, language, chosen) else null) ?: phone.make(text, language, 0)
+    }
+
+    private inline fun orNull(make: () -> Sound?): Sound? = try {
+        make()
     } catch (e: CancellationException) {
         throw e
     } catch (e: RuntimeException) {
@@ -232,6 +313,20 @@ class AloudModel(
         return sound
     }
 
+    private fun makeOwn(text: String, language: Language, id: Int): Sound? {
+        if (own.all.none { it.id == id }) return null
+        val engine = ownEngine?.takeIf { it.first == id }?.second ?: run {
+            closeOwn()
+            OwnAloudVoice(own.folderOf(id), THREADS).also { ownEngine = id to it }
+        }
+        return engine.speak(text, language)
+    }
+
+    private fun closeOwn() {
+        ownEngine?.second?.close()
+        ownEngine = null
+    }
+
     private fun failed(e: Throwable): Sound? {
         Log.w("AloudModel", e)
         return null
@@ -240,12 +335,17 @@ class AloudModel(
     private fun release() {
         natural?.close()
         natural = null
+        closeOwn()
         phone.close()
     }
 
-    fun close() = stop()
+    fun close() {
+        stopSample()
+        stop()
+    }
 
     private companion object {
         const val THREADS = 4
+        const val REST_MS = 60_000L
     }
 }

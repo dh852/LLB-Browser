@@ -1,5 +1,6 @@
 package app.learnbrowser.ui
 
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -55,7 +56,7 @@ fun AloudBar(model: AloudModel, onClose: () -> Unit) {
         last, model.speed, model.reserve, model::toggle, model::skip, model::goTo, { sheet = AloudSheet.SPEED }, { sheet = AloudSheet.VOICE }, onClose,
     )
     val open = sheet ?: return
-    ModalBottomSheet({ sheet = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet({ sheet = null }, Modifier.statusBarsPadding(), sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         when (open) {
             AloudSheet.SPEED -> SpeedContent(model.speed, model::chooseSpeed)
             AloudSheet.VOICE -> AloudVoices(model)

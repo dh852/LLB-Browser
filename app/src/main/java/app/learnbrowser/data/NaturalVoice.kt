@@ -246,8 +246,13 @@ class SamplePlayer(private val context: Context) {
     }
 }
 
-private class SpeechPlayer {
+internal class SpeechPlayer {
     private var track: AudioTrack? = null
+
+    fun stop() {
+        track?.release()
+        track = null
+    }
 
     fun play(speech: Speech) {
         track?.release()

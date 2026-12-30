@@ -1,5 +1,9 @@
 package app.learnbrowser.ui
 
+import app.learnbrowser.data.InterfaceLanguage
+import app.learnbrowser.MainActivity
+import androidx.activity.compose.LocalActivity
+import android.os.Build
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -92,6 +96,15 @@ fun LanguageSettings(model: BrowserViewModel, onBack: () -> Unit) = Part(R.strin
         model.chooseLanguages(if (it == languages.target) languages.native else languages.target, it)
     }
     LanguageNote(same = false)
+    val context = LocalContext.current
+    val activity = LocalActivity.current
+    val kept = remember { InterfaceLanguage(context) }
+    var chosen by remember { mutableStateOf(kept.chosen) }
+    InterfaceLanguagePicker(chosen) {
+        chosen = it
+        kept.choose(it)
+        if (Build.VERSION.SDK_INT < 33) (activity as? MainActivity)?.showLanguage()
+    }
 }
 
 @Composable

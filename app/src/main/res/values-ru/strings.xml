@@ -242,8 +242,8 @@
     <string name="voices_words_by_phone">Отдельные слова на этом языке произносит голос телефона.</string>
     <string name="voices_kept">Наборы для телефона</string>
     <string name="voices_kept_note">Пока компьютер с ИИ включён, скачивать ничего не нужно. Эти наборы читают вместо него, когда он выключен.</string>
-    <string name="pack_reading">Голоса 1–10: страницы и книги</string>
-    <string name="pack_reading_note">Один набор на 31 язык, в нём и русский, и английский. Голоса внутри маленькие, почти всё место занимает общая часть, поэтому по одному они не скачиваются.</string>
+    <string name="pack_reading">Голоса для страниц и книг</string>
+    <string name="pack_reading_note">Один набор для чтения на многих языках.</string>
     <string name="pack_reading_get">Скачать, 130 МБ</string>
     <string name="pack_reading_delete">Удалить, освободится 140 МБ</string>
     <string name="pack_words">Heart, Bella, Michael, Fenrir: слова</string>
@@ -299,4 +299,20 @@
     <string name="app_stopped">Переход в приложение заблокирован</string>
     <string name="app_open">Открыть приложение</string>
     <string name="app_missing">На телефоне нет приложения для этой ссылки.</string>
+    <string name="voices_supported">Поддерживаемые голоса, язык %1$s:</string>
+    <string name="pack_languages">Языки в наборе: %1$d</string>
+    <string name="voice_own">Ваш набор, на телефоне</string>
+    <string name="voice_silent">Этот голос сейчас не отвечает.</string>
+    <string name="own_title">Свой набор голосов</string>
+    <string name="own_note">Можно добавить голос из файла. Подойдут наборы sherpa-onnx, в названии которых есть vits-mms или vits-coqui: архив .tar.bz2 или вместе два файла, model.onnx и tokens.txt. Наборы Piper не подходят.</string>
+    <string name="own_add">Добавить файл, язык %1$s</string>
+    <string name="own_find">Где взять наборы</string>
+    <string name="own_adding">Распаковываю и проверяю. Это займёт пару минут.</string>
+    <string name="own_not_a_voice">В этом файле нет подходящего набора голосов.</string>
+    <string name="own_piper">Это набор Piper, приложение его прочитать не может.</string>
+    <string name="own_other_language">Этот набор для другого языка. Выберите нужный язык вверху экрана.</string>
+    <string name="own_no_space">На телефоне не хватает места.</string>
+    <string name="own_broken">Набор не заработал. Возможно, файл скачался не полностью.</string>
+    <string name="interface_language">Язык интерфейса</string>
+    <string name="interface_system">Как в системе</string>
 </resources>

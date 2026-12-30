@@ -67,12 +67,13 @@ class Settings(context: Context) {
 
     /**
      * The number of the natural voice that reads pages in this language, or -1 for the voice of the phone.
-     * From [ON_COMPUTER] on they are the [Speaker]s, whose sound the computer makes.
+     * From [ON_COMPUTER] on they are the [Speaker]s, whose sound the computer makes, and from [OWN] on the voices that the reader has added.
      */
     fun aloudVoice(language: Language) = prefs.getInt(
         "aloud_voice_${language.code}",
         if (language.code == "en" && computer != null) ON_COMPUTER else SupertonicVoice.voicesFor(language).first(),
     )
+    fun forgetAloudVoice(language: Language) = prefs.edit { remove("aloud_voice_${language.code}") }
     fun setAloudVoice(language: Language, voice: Int) = prefs.edit { putInt("aloud_voice_${language.code}", voice) }
 
     /** The way to the computer from outside the home network, or null while the computer has not given it. */
@@ -101,5 +102,6 @@ class Settings(context: Context) {
 
     companion object {
         const val ON_COMPUTER = 100
+        const val OWN = 1000
     }
 }

@@ -1,5 +1,6 @@
 package app.learnbrowser.ui
 
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,7 +53,7 @@ fun ExplanationSheet(
     onAsk: (String) -> Unit,
     onRetry: () -> Unit,
     onOpenSettings: () -> Unit,
-) = ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+) = ModalBottomSheet(onClose, Modifier.statusBarsPadding(), sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
     ExplanationContent(explanation, onSay, onAsk, onRetry, onOpenSettings)
 }
 
@@ -119,7 +120,7 @@ fun ChatSheet(
     onClear: () -> Unit,
     onClose: () -> Unit,
     onOpenSettings: () -> Unit,
-) = ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+) = ModalBottomSheet(onClose, Modifier.statusBarsPadding(), sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
     ChatContent(messages, answer, onSend, onRetry, onClear, onOpenSettings)
 }
 

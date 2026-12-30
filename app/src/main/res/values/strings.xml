@@ -241,8 +241,8 @@
     <string name="voices_words_by_phone">Single words in this language are said by the voice of the phone.</string>
     <string name="voices_kept">Sets for the phone</string>
     <string name="voices_kept_note">While the computer with the AI is on, nothing has to be downloaded. These sets read instead of it when it is off.</string>
-    <string name="pack_reading">Voices 1–10: pages and books</string>
-    <string name="pack_reading_note">One set for 31 languages. The voices in it are small and nearly all the space goes to the part they share, so they are not downloaded one by one.</string>
+    <string name="pack_reading">Voices for pages and books</string>
+    <string name="pack_reading_note">One set for reading in many languages.</string>
     <string name="pack_reading_get">Download, 130 MB</string>
     <string name="pack_reading_delete">Delete, frees 140 MB</string>
     <string name="pack_words">Heart, Bella, Michael, Fenrir: words</string>
@@ -298,4 +298,20 @@
     <string name="app_stopped">Jump to another app blocked</string>
     <string name="app_open">Open the app</string>
     <string name="app_missing">There is no app for this link on the phone.</string>
+    <string name="voices_supported">Supported voices, language %1$s:</string>
+    <string name="pack_languages">Languages in the set: %1$d</string>
+    <string name="voice_own">Your set, on the phone</string>
+    <string name="voice_silent">This voice does not answer now.</string>
+    <string name="own_title">Your own voice set</string>
+    <string name="own_note">You can add a voice from a file. Sets for sherpa-onnx with vits-mms or vits-coqui in the name will do: a .tar.bz2 archive or two files together, model.onnx and tokens.txt. Piper sets do not work.</string>
+    <string name="own_add">Add a file, language %1$s</string>
+    <string name="own_find">Where to get sets</string>
+    <string name="own_adding">Unpacking and checking. This takes a couple of minutes.</string>
+    <string name="own_not_a_voice">There is no suitable voice set in this file.</string>
+    <string name="own_piper">This is a Piper set, the app cannot read it.</string>
+    <string name="own_other_language">This set is for another language. Choose the right language at the top of the screen.</string>
+    <string name="own_no_space">There is not enough space on the phone.</string>
+    <string name="own_broken">The set did not work. The file may be incomplete.</string>
+    <string name="interface_language">Interface language</string>
+    <string name="interface_system">Same as the system</string>
 </resources>

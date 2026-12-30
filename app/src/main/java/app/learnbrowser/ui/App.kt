@@ -43,8 +43,10 @@ private val Private = darkColorScheme(
 internal object Motion {
     fun <T> quick() = tween<T>(200, easing = FastOutSlowInEasing)
     fun <T> fade() = tween<T>(110)
-    /** At once, when [quick] is over. */
-    fun <T> after() = tween<T>(1, delayMillis = 200)
+    /** Whole sections: starts fast and settles softly. */
+    fun <T> section() = tween<T>(280, easing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f))
+    /** At once, when [section] is over. */
+    fun <T> after() = tween<T>(1, delayMillis = 280)
     /** Comes in and swings a little past its place. */
     fun <T> springIn() = spring<T>(dampingRatio = 0.55f, stiffness = 380f)
     /** Hops a little the other way and then goes. */
@@ -77,12 +79,12 @@ fun App(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: () -> Unit) 
  */
 internal fun sectionChange(isDeeper: Boolean) = if (isDeeper) {
     ContentTransform(
-        slideInHorizontally(Motion.quick()) { it / 5 } + fadeIn(Motion.fade()), fadeOut(Motion.after()),
+        slideInHorizontally(Motion.section()) { it }, fadeOut(Motion.after()),
         targetContentZIndex = 1f, sizeTransform = null,
     )
 } else {
     ContentTransform(
-        EnterTransition.None, slideOutHorizontally(Motion.quick()) { it / 5 } + fadeOut(Motion.fade()),
+        EnterTransition.None, slideOutHorizontally(Motion.section()) { it },
         targetContentZIndex = -1f, sizeTransform = null,
     )
 }

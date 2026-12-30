@@ -22,6 +22,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import app.learnbrowser.MainActivity
 import app.learnbrowser.R
+import app.learnbrowser.data.InterfaceLanguage
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +52,7 @@ class AloudService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        InterfaceLanguage(this).apply()
         getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.read_aloud), NotificationManager.IMPORTANCE_LOW))
         session = MediaSession(this, "aloud").apply {

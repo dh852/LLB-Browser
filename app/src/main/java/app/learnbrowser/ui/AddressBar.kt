@@ -76,7 +76,7 @@ fun AddressLabel(
         val isSecure = url.startsWith("https:")
         IconButton(onSite) {
             Icon(
-                painterResource(if (isSecure) R.drawable.ic_tune else R.drawable.ic_lock_open), stringResource(R.string.site_info), Modifier.size(20.dp),
+                painterResource(if (isSecure) R.drawable.ic_site_settings else R.drawable.ic_lock_open), stringResource(R.string.site_info), Modifier.size(20.dp),
                 if (isSecure) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
             )
         }

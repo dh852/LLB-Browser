@@ -55,7 +55,7 @@ class SectionsTest {
         for (next in listOf(2, 1)) {
             depth = next
             val seen = frames()
-            assertTrue("the change is not animated", seen.flatten().toSet().size > 2)
+            assertTrue("the change is not animated", seen.count { it.toSet().size > 1 } > 3)
             assertEquals(0, seen.flatten().maxOf(::green))
         }
     }

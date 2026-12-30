@@ -3,8 +3,9 @@ package app.learnbrowser.ui
 import android.graphics.Bitmap
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -41,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -75,16 +77,19 @@ fun SitePanel(facts: SiteFacts?, rules: Map<SiteAccess, Boolean>, onRule: (SiteA
     var last by remember { mutableStateOf(facts) }
     if (facts != null) last = facts
     BackHandler(facts != null, onClose)
-    AnimatedVisibility(facts != null, enter = fadeIn(Motion.quick()), exit = fadeOut(Motion.quick())) {
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clickable(remember { MutableInteractionSource() }, null, onClick = onClose))
-    }
-    AnimatedVisibility(
-        facts != null, enter = slideInVertically(Motion.quick()) { -it }, exit = slideOutVertically(Motion.quick()) { -it },
-    ) {
-        Surface(
-            Modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, null) {},
-            RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp), MaterialTheme.colorScheme.surfaceContainerLow,
-        ) { last?.let { SiteFactsContent(it, rules, onRule, onForget, onClose) } }
+    // Nothing goes over the status bar: the panel comes out from under it.
+    Box(Modifier.fillMaxSize().statusBarsPadding().clipToBounds()) {
+        AnimatedVisibility(facts != null, enter = fadeIn(Motion.quick()), exit = fadeOut(Motion.quick())) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clickable(remember { MutableInteractionSource() }, null, onClick = onClose))
+        }
+        AnimatedVisibility(
+            facts != null, enter = slideInVertically(Motion.quick()) { -it }, exit = slideOutVertically(Motion.quick()) { -it },
+        ) {
+            Surface(
+                Modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, null) {},
+                RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp), MaterialTheme.colorScheme.surfaceContainerLow,
+            ) { last?.let { SiteFactsContent(it, rules, onRule, onForget, onClose) } }
+        }
     }
 }
 
@@ -94,7 +99,7 @@ fun SiteFactsContent(
 ) {
     var part by remember(facts.host) { mutableStateOf(Part.MAIN) }
     BackHandler(part != Part.MAIN) { part = Part.MAIN }
-    Column(Modifier.statusBarsPadding().padding(bottom = 12.dp).animateContentSize(Motion.quick())) {
+    Column(Modifier.padding(bottom = 12.dp)) {
         Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (part == Part.MAIN) PageIcon(facts.icon, isHome = false, Modifier.padding(horizontal = 12.dp).size(24.dp))
             else BarButton(R.drawable.ic_back, R.string.back) { part = Part.MAIN }
@@ -102,7 +107,10 @@ fun SiteFactsContent(
             BarButton(R.drawable.ic_close, R.string.close_panel, onClick = onClose)
         }
         Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
-            when (part) {
+            AnimatedContent(
+                part, Modifier.clipToBounds(), label = "part",
+                transitionSpec = { sectionChange(isDeeper = targetState != Part.MAIN) using SizeTransform { _, _ -> Motion.section() } },
+            ) { shown -> Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) { Column { when (shown) {
                 Part.MAIN -> Main(facts, rules) { part = it }
                 Part.CONNECTION -> Connection(facts)
                 Part.ACCESS -> Access(facts, rules, onRule)
@@ -111,7 +119,7 @@ fun SiteFactsContent(
                     Text(stringResource(R.string.site_forget_note), style = MaterialTheme.typography.bodyMedium)
                     OutlinedButton({ onClose(); onForget() }) { Text(stringResource(R.string.site_forget)) }
                 }
-            }
+            } } } }
         }
     }
 }
@@ -130,7 +138,7 @@ private fun Main(facts: SiteFacts, rules: Map<SiteAccess, Boolean>, onOpen: (Par
     HorizontalDivider()
     val allowed = SiteAccess.entries.filter { rules[it] == true }.map { it.title() }
     PanelRow(
-        R.drawable.ic_tune, stringResource(R.string.this_site_access),
+        R.drawable.ic_site_settings, stringResource(R.string.this_site_access),
         if (allowed.isEmpty()) stringResource(R.string.nothing_allowed) else stringResource(R.string.allowed_list, allowed.joinToString(", ").lowercase()),
     ) { onOpen(Part.ACCESS) }
     HorizontalDivider()
