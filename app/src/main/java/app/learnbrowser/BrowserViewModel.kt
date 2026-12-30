@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import app.learnbrowser.adblock.AdBlocker
 import app.learnbrowser.ai.AiException
 import app.learnbrowser.ai.AiService
 import app.learnbrowser.ai.ChatMessage
@@ -64,7 +65,7 @@ import kotlinx.coroutines.withContext
 
 enum class Screen {
     ONBOARDING, BROWSER, WORDS, REVIEW, BOOKS, DOWNLOADS, HISTORY,
-    SETTINGS, SETTINGS_LANGUAGES, SETTINGS_AI, SETTINGS_VOICE, SETTINGS_PRIVACY, GUIDE,
+    SETTINGS, SETTINGS_LANGUAGES, SETTINGS_AI, SETTINGS_VOICE, SETTINGS_PRIVACY, SETTINGS_ADS, GUIDE,
 }
 
 enum class ComputerSearch { IDLE, RUNNING, NOT_FOUND, NO_MODELS, NO_WIFI, INTERNET_ADDRESS }
@@ -208,6 +209,9 @@ class BrowserViewModel(
     val aloud = AloudModel(application, viewModelScope, settings, aloudPack, computerVoice, worldVoice) { listOfNotNull(languages?.target, languages?.native) }
 
     val sites = Sites(application, settings, viewModelScope, io)
+
+    /** Reads the rules on the threads of the pages too. */
+    val ads = AdBlocker(application, viewModelScope, io) { host, what -> sites.rules.any { it.host == host && it.access == what && it.isAllowed } }
 
     /** An address that a section of the menu wants to show in the open tab. */
     var pageToShow by mutableStateOf<String?>(null)
@@ -738,7 +742,7 @@ class BrowserViewModel(
     }
 
     private companion object {
-        val PARTS = setOf(Screen.SETTINGS_LANGUAGES, Screen.SETTINGS_AI, Screen.SETTINGS_VOICE, Screen.SETTINGS_PRIVACY)
+        val PARTS = setOf(Screen.SETTINGS_LANGUAGES, Screen.SETTINGS_AI, Screen.SETTINGS_VOICE, Screen.SETTINGS_PRIVACY, Screen.SETTINGS_ADS)
         /** Words in one round of cards; more than this is tiring. */
         const val ROUND = 30
         private const val MISSED_TAPS = 3

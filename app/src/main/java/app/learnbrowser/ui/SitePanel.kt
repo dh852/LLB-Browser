@@ -169,22 +169,25 @@ private fun Access(facts: SiteFacts, rules: Map<SiteAccess, Boolean>, onRule: (S
     for (access in SiteAccess.entries) {
         var open by remember { mutableStateOf(false) }
         Box {
-            PanelRow(access.icon, access.title(), ruleText(rules[access])) { open = true }
+            PanelRow(access.icon, access.title(), access.ruleText(rules[access])) { open = true }
             DropdownMenu(open, { open = false }) {
-                for (choice in listOf(null, true, false)) DropdownMenuItem({ Text(ruleText(choice)) }, { open = false; onRule(access, choice) })
+                val choices = if (access.isAsked) listOf(null, true, false) else listOf(null, true)
+                for (choice in choices) DropdownMenuItem({ Text(access.ruleText(choice)) }, { open = false; onRule(access, choice) })
             }
         }
     }
 }
 
 @Composable
-internal fun ruleText(isAllowed: Boolean?) =
-    stringResource(when (isAllowed) { null -> R.string.rule_ask; true -> R.string.rule_allowed; false -> R.string.rule_denied })
+internal fun SiteAccess.ruleText(isAllowed: Boolean?) =
+    stringResource(when (isAllowed) { null -> if (isAsked) R.string.rule_ask else R.string.rule_settings; true -> R.string.rule_allowed; false -> R.string.rule_denied })
 
 internal val SiteAccess.icon get() = when (this) {
     SiteAccess.CAMERA -> R.drawable.ic_camera
     SiteAccess.MICROPHONE -> R.drawable.ic_mic
     SiteAccess.LOCATION -> R.drawable.ic_place
+    SiteAccess.POPUPS -> R.drawable.ic_window
+    SiteAccess.ADS -> R.drawable.ic_block
 }
 
 @Composable
@@ -193,6 +196,8 @@ internal fun SiteAccess.title() = stringResource(
         SiteAccess.CAMERA -> R.string.access_camera
         SiteAccess.MICROPHONE -> R.string.access_microphone
         SiteAccess.LOCATION -> R.string.access_location
+        SiteAccess.POPUPS -> R.string.access_popups
+        SiteAccess.ADS -> R.string.access_ads
     },
 )
 

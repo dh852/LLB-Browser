@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -49,6 +50,10 @@ fun SettingsScreen(model: BrowserViewModel, onBack: () -> Unit) = SubScreen(stri
         PartRow(
             R.drawable.ic_shield, stringResource(R.string.settings_privacy), stringResource(R.string.settings_privacy_note),
         ) { model.openSettings(Screen.SETTINGS_PRIVACY) }
+        PartRow(
+            R.drawable.ic_block, stringResource(R.string.settings_ads),
+            stringResource(if (model.ads.isOn) R.string.settings_ads_on else R.string.settings_ads_off),
+        ) { model.openSettings(Screen.SETTINGS_ADS) }
         val context = LocalContext.current
         val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
         Text(
@@ -72,7 +77,7 @@ private fun PartRow(icon: Int, title: String, note: String, onClick: () -> Unit)
 }
 
 @Composable
-private fun Part(title: Int, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) = SubScreen(stringResource(title), onBack) {
+internal fun Part(title: Int, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) = SubScreen(stringResource(title), onBack) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(14.dp), content = content)
 }
 
@@ -126,7 +131,7 @@ fun ColumnScope.PrivacyContent(
         Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
             Text(rule.host)
             Text(
-                "${rule.access.title()}: ${ruleText(rule.isAllowed).lowercase()}",
+                "${rule.access.title()}: ${rule.access.ruleText(rule.isAllowed).lowercase()}",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -136,12 +141,12 @@ fun ColumnScope.PrivacyContent(
 }
 
 @Composable
-private fun Option(title: Int, note: Int, on: Boolean, onChange: (Boolean) -> Unit) = Row(
-    Modifier.fillMaxWidth().clickable(role = Role.Switch) { onChange(!on) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
+internal fun Option(title: Int, note: Int, on: Boolean, onChange: (Boolean) -> Unit, isEnabled: Boolean = true) = Row(
+    Modifier.fillMaxWidth().alpha(if (isEnabled) 1f else 0.5f).clickable(isEnabled, role = Role.Switch) { onChange(!on) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
     Column(Modifier.weight(1f).padding(end = 16.dp)) {
         Text(stringResource(title), style = MaterialTheme.typography.bodyLarge)
         Text(stringResource(note), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    Switch(on, null)
+    Switch(on, null, enabled = isEnabled)
 }

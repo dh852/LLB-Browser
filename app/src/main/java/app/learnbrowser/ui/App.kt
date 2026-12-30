@@ -50,7 +50,7 @@ internal object Motion {
 
 private val Screen.depth get() = when (this) {
     Screen.ONBOARDING, Screen.BROWSER -> 0
-    Screen.REVIEW, Screen.SETTINGS_LANGUAGES, Screen.SETTINGS_AI, Screen.SETTINGS_VOICE, Screen.SETTINGS_PRIVACY -> 2
+    Screen.REVIEW, Screen.SETTINGS_LANGUAGES, Screen.SETTINGS_AI, Screen.SETTINGS_VOICE, Screen.SETTINGS_PRIVACY, Screen.SETTINGS_ADS -> 2
     Screen.GUIDE -> 3
     else -> 1
 }
@@ -102,6 +102,7 @@ private fun Screens(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: 
                 Screen.SETTINGS_AI -> AiSettings(model, onBack = model::leaveSection)
                 Screen.SETTINGS_VOICE -> VoicesScreen(model, onBack = model::leaveSection)
                 Screen.SETTINGS_PRIVACY -> PrivacySettings(model, onBack = model::leaveSection)
+                Screen.SETTINGS_ADS -> AdSettings(model, onBack = model::leaveSection)
                 Screen.HISTORY -> HistoryScreen(model, onBack = model::leaveSection)
                 Screen.WORDS -> WordsScreen(model, onBack = model::leaveSection)
                 Screen.REVIEW -> ReviewScreen(model, onBack = model::leaveSection)

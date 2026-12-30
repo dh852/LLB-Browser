@@ -78,6 +78,7 @@ import app.learnbrowser.aloud.AloudPlace
 import app.learnbrowser.aloud.AloudText
 import app.learnbrowser.books.BookPages
 import app.learnbrowser.data.FileOffer
+import app.learnbrowser.data.SiteAccess
 import app.learnbrowser.data.SiteStore
 import app.learnbrowser.web.BrowserTab
 import app.learnbrowser.web.Incognito
@@ -86,6 +87,7 @@ import app.learnbrowser.web.PageState
 import app.learnbrowser.web.PageTranslation
 import app.learnbrowser.web.ReaderWebView
 import app.learnbrowser.web.SiteRequest
+import app.learnbrowser.web.Stopped
 import app.learnbrowser.web.Tabs
 import app.learnbrowser.web.displayAddress
 import kotlinx.coroutines.CoroutineScope
@@ -99,6 +101,9 @@ import kotlinx.coroutines.launch
  */
 private const val EXPLAIN_CONTEXT = 8_000
 private const val CHAT_CONTEXT = 24_000
+
+/** How long the card about a stopped window stays. */
+private const val STOPPED_MS = 7_000L
 
 /** In these languages one character takes about as much of the model's memory as three Latin ones. */
 private val DENSE_SCRIPTS = setOf("ja", "zh", "ko", "th")
@@ -116,9 +121,10 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
     val context = LocalContext.current
     val tabs = remember {
         lateinit var tabs: Tabs
+        model.ads.start()
         tabs = Tabs(
             model.savedTabs, model.savedCurrentTab,
-            createWeb = { tab -> ReaderWebView(context, TabListener(model, scope, tab) { tabs }, model.bookPages, tab.isPrivate) },
+            createWeb = { tab -> ReaderWebView(context, TabListener(model, scope, tab) { tabs }, model.bookPages, tab.isPrivate, model.ads) },
             save = model::saveTabs,
         )
         Incognito.cleanUp()
@@ -186,7 +192,7 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
         tabs.add(isPrivate = tab.isPrivate)
         tabs.current
     }
-    val openPrivateTab = {
+    val openPrivateTab: () -> Unit = {
         model.closePopup()
         if (Incognito.isSupported) tabs.add(isPrivate = true)
         else Toast.makeText(context, R.string.private_unsupported, Toast.LENGTH_LONG).show()
@@ -316,6 +322,22 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                         val shown by animateFloatAsState(percent / 100f, Motion.quick(), label = "progress")
                         LinearProgressIndicator({ shown }, Modifier.fillMaxWidth())
                     }
+                    Appearing(tab.stopped, Modifier.align(Alignment.BottomCenter)) { stopped ->
+                        LaunchedEffect(stopped) {
+                            delay(STOPPED_MS)
+                            if (tab.stopped === stopped) tab.stopped = null
+                        }
+                        StoppedCard(stopped, onClose = { tab.stopped = null }) {
+                            tab.stopped = null
+                            when (stopped) {
+                                is Stopped.App -> if (!stopped.link.open(context)) Toast.makeText(context, R.string.app_missing, Toast.LENGTH_LONG).show()
+                                is Stopped.Window -> {
+                                    if (tab.isPrivate) web.allowWindows() else sites.setRule(stopped.host, SiteAccess.POPUPS, true)
+                                    Toast.makeText(context, R.string.window_allowed, Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }
+                    }
                     Appearing(newAddress) { typed ->
                         AddressPanel(
                             url, tab.title, tab.icon, showPage = url.isNotEmpty() && !BookPages.isBook(url) && typed.text.isEmpty(),
@@ -362,7 +384,10 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
             }
             SitePanel(
                 siteFacts, sites.rules.filter { it.host == siteFacts?.host }.associate { it.access to it.isAllowed },
-                onRule = { access, isAllowed -> siteFacts?.let { sites.setRule(it.host, access, isAllowed) } },
+                onRule = { access, isAllowed ->
+                    siteFacts?.let { sites.setRule(it.host, access, isAllowed) }
+                    if (access == SiteAccess.ADS) web.reload()
+                },
                 onForget = web::forgetSite, onClose = { siteFacts = null },
             )
             growing?.let { MovingPage(it, pagePlace, fade = { meltingAt(growth.value) }) { lerp(Rect(tabsButton.center, 1f), pagePlace, growth.value) } }
@@ -446,10 +471,10 @@ internal fun MenuItems(
 
 /** Shows the content while there is a value, and fades it in and out. The last value stays while it goes. */
 @Composable
-private fun <T : Any> Appearing(value: T?, content: @Composable (T) -> Unit) {
+private fun <T : Any> Appearing(value: T?, modifier: Modifier = Modifier, content: @Composable (T) -> Unit) {
     var last by remember { mutableStateOf(value) }
     if (value != null) last = value
-    AnimatedVisibility(value != null, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) { last?.let { content(it) } }
+    AnimatedVisibility(value != null, modifier, fadeIn(Motion.fade()), fadeOut(Motion.fade())) { last?.let { content(it) } }
 }
 
 /** The page of a tab that is being read. [address] follows the reading to the next chapters. */
@@ -539,6 +564,7 @@ private class TabListener(
     override fun onPageChanged(page: PageState) {
         if (page.url != tab.url && tab === tabs().current) model.closePopup()
         if (displayAddress(page.url).first != displayAddress(tab.url).first) {
+            tab.stopped = null
             tab.icon = null
             tab.bigIcon = null
         }
@@ -566,6 +592,19 @@ private class TabListener(
 
     override fun onSiteAsks(request: SiteRequest) {
         if (tab === tabs().current) model.sites.ask(request, tab.isPrivate) else request.answer(emptySet())
+    }
+
+    /** Only the page on the screen opens windows. */
+    override fun onWindow(): ReaderWebView? = if (tab === tabs().current) tabs().add(isPrivate = tab.isPrivate).web else null
+
+    override fun onNewTab(url: String) {
+        if (tab === tabs().current) tabs().add(url, tab.isPrivate)
+    }
+
+    override fun onClosed() = tabs().close(tab)
+
+    override fun onStopped(what: Stopped) {
+        tab.stopped = what
     }
 
     override fun onSiteStopsAsking() {

@@ -1,9 +1,7 @@
 package app.learnbrowser.web
 
 import android.annotation.SuppressLint
-import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -13,6 +11,7 @@ import android.net.Uri
 import android.net.http.SslError
 import android.os.Handler
 import android.os.Looper
+import android.os.Message
 import android.view.ActionMode
 import android.view.GestureDetector
 import android.view.Menu
@@ -31,6 +30,8 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import app.learnbrowser.R
+import app.learnbrowser.adblock.AdBlocker
+import app.learnbrowser.adblock.Counted
 import app.learnbrowser.ai.PageContext
 import app.learnbrowser.aloud.AloudPlace
 import app.learnbrowser.aloud.AloudText
@@ -76,6 +77,7 @@ data class PageState(val url: String, val title: String, val canGoBack: Boolean,
 @SuppressLint("SetJavaScriptEnabled", "ViewConstructor")
 class ReaderWebView(
     context: Context, private val listener: Listener, private val books: BookPages? = null, val isPrivate: Boolean = false,
+    private val ads: AdBlocker? = null,
 ) : WebView(context), TranslatedPage {
     interface Listener {
         /**
@@ -97,6 +99,16 @@ class ReaderWebView(
         /** The site does not need the answer any more. */
         fun onSiteStopsAsking() = Unit
         fun onProgress(percent: Int)
+
+        /** The page opens a window. The answer is a new page for it, or null. */
+        fun onWindow(): ReaderWebView? = null
+
+        /** The reader has followed a link that opens in a new tab. */
+        fun onNewTab(url: String) = Unit
+
+        /** The page has closed itself. */
+        fun onClosed() = Unit
+        fun onStopped(what: Stopped) = Unit
 
         /** The page does not open, or with null: it does now, or another one is being opened. */
         fun onLoadProblem(problem: LoadProblem?)
@@ -135,6 +147,10 @@ class ReaderWebView(
 
     @Volatile
     private var showsBook = false
+
+    /** The page whose files are being loaded. */
+    @Volatile
+    private var adsPage = ""
 
     /** The page of a book that has not yet been scrolled to where the reader stopped. */
     private var toReturn: String? = null
@@ -244,6 +260,9 @@ class ReaderWebView(
             displayZoomControls = false
             allowFileAccess = false
             allowContentAccess = false
+            setSupportMultipleWindows(true)
+            // Whether they open is decided in [openWindow].
+            javaScriptCanOpenWindowsAutomatically = true
         }
         setDownloadListener { url, userAgent, disposition, type, size ->
             val page = this.url
@@ -257,6 +276,10 @@ class ReaderWebView(
                 listener.onProgress(newProgress)
                 if (newProgress == 100) clearSlow()
             }
+
+            override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message) = openWindow(isUserGesture, resultMsg)
+
+            override fun onCloseWindow(window: WebView) = listener.onClosed()
 
             override fun onReceivedTitle(view: WebView, title: String?) = notifyChanged()
 
@@ -288,6 +311,74 @@ class ReaderWebView(
             override fun onGeolocationPermissionsHidePrompt() = listener.onSiteStopsAsking()
         }
     }
+
+    /** For private tabs, whose answers are not kept. */
+    private var allowsWindows = false
+
+    fun allowWindows() {
+        allowsWindows = true
+    }
+
+    private fun openWindow(isTapped: Boolean, answer: Message): Boolean {
+        val page = pageAddress()
+        if (ads == null || !ads.stopsPopups || allowsWindows || ads.allows(page, SiteAccess.POPUPS)) {
+            val window = listener.onWindow() ?: return false
+            answer.give(window)
+            return true
+        }
+        if (!isTapped) {
+            stoppedWindow(ads)
+            return false
+        }
+        // The address is not known yet, so a page that nobody sees gets it first.
+        WindowProbe(this) { url, link ->
+            val isWanted = url != null && (url == link || sameSite(page, url)) && !ads.stopsWindow(url, page)
+            if (isWanted) listener.onNewTab(url) else stoppedWindow(ads)
+        }.let { answer.give(it.view) }
+        return true
+    }
+
+    private fun Message.give(window: WebView) {
+        (obj as WebViewTransport).webView = window
+        sendToTarget()
+    }
+
+    private fun stoppedWindow(ads: AdBlocker) {
+        ads.count(Counted.POPUPS)
+        listener.onStopped(Stopped.Window(SiteStore.hostOf(pageAddress())))
+    }
+
+    private val adsScript by lazy { context.assets.open("ads.js").bufferedReader().use { it.readText() } }
+
+    /** Counts the opened pages, so that the work on the previous one stops. */
+    private var hiding = 0
+
+    /** Hides the places of ads, first those known beforehand and then those that appear. */
+    private fun hideAds() {
+        val ads = ads ?: return
+        val page = pageAddress()
+        val turn = ++hiding
+        if (showsBook || !ads.hides(page)) return
+        evaluateJavascript(adsScript, null)
+        callAds("hide(${JSONArray(ads.hidden(page))})")
+        var wait = FIRST_LOOK_MS
+        fun look() {
+            if (turn != hiding) return
+            if (isWatched) {
+                evaluateJavascript("window.__ads ? __ads.names() : []") { answer ->
+                    val names = runCatching { JSONArray(answer) }.getOrNull() ?: return@evaluateJavascript
+                    if (turn != hiding || names.length() == 0) return@evaluateJavascript
+                    val found = ads.hidden(page, List(names.length(), names::getString))
+                    if (found.isNotEmpty()) callAds("hide(${JSONArray(found)})")
+                }
+            }
+            timer.postDelayed(::look, wait)
+            wait = (wait * 2).coerceAtMost(LAST_LOOK_MS)
+        }
+        look()
+    }
+
+    private fun callAds(call: String) = evaluateJavascript("window.__ads && __ads.$call", null)
 
     fun setPrivacy(foreignCookies: Boolean, warnsOfDanger: Boolean) {
         Incognito.cookies(this).setAcceptThirdPartyCookies(this, foreignCookies)
@@ -616,24 +707,32 @@ class ReaderWebView(
                 await(url)
                 return false
             }
-            // Only harmless schemes leave the browser, and only after a tap.
-            if (request.hasGesture() && scheme in EXTERNAL_SCHEMES) {
-                try {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, request.url))
-                } catch (_: ActivityNotFoundException) {
-                }
-            }
+            val link = AppLink.of(request.url) ?: return true
+            val isHarmless = scheme in EXTERNAL_SCHEMES
+            // Other apps open only after a tap.
+            if (request.hasGesture() && (isHarmless || ads?.stopsApps == false) && link.open(context)) return true
+            val other = link.page
+            if (other != null && request.isForMainFrame) loadUrl(mobileVersion(other))
+            else if (request.hasGesture() && !isHarmless) listener.onStopped(Stopped.App(link))
             return true
         }
 
         /** On its own thread. Files of a book are given only to that book, not to sites. */
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             val isBook = BookPages.isBook(request.url.toString())
-            if (request.isForMainFrame) showsBook = isBook
-            if (!isBook) return null
+            if (request.isForMainFrame) {
+                showsBook = isBook
+                adsPage = request.url.toString()
+            }
+            if (!isBook) {
+                val isAd = !request.isForMainFrame && !showsBook && ads?.stops(request.url.toString(), adsPage, request.requestHeaders["Accept"]) == true
+                return if (isAd) nothing() else null
+            }
             return if (books != null && showsBook) books.respond(request.url)
-            else WebResourceResponse("text/plain", null, 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+            else nothing()
         }
+
+        private fun nothing() = WebResourceResponse("text/plain", null, 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (request.isForMainFrame) failed(request.url.toString(), problemKind(error.errorCode))
@@ -652,11 +751,16 @@ class ReaderWebView(
             return true
         }
 
-        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) = notifyChanged()
+        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            // After a redirect the address is another one.
+            adsPage = url
+            notifyChanged()
+        }
 
         override fun onPageCommitVisible(view: WebView, url: String) {
             arrived(url)
             startReader()
+            hideAds()
         }
 
         override fun onPageFinished(view: WebView, url: String) {
@@ -720,6 +824,10 @@ class ReaderWebView(
 
         /** How long an address without "www." may stay silent before the one with it is tried. */
         const val SWITCH_MS = 8_000L
-        val EXTERNAL_SCHEMES = setOf("mailto", "tel", "sms", "market")
+        const val FIRST_LOOK_MS = 400L
+        const val LAST_LOOK_MS = 3_000L
+
+        /** They only start a letter, a call or a message, which the reader still has to send. */
+        val EXTERNAL_SCHEMES = setOf("mailto", "tel", "sms")
     }
 }

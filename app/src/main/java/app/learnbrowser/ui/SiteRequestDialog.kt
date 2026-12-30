@@ -27,6 +27,7 @@ private val SiteAccess.permissions get() = when (this) {
     SiteAccess.MICROPHONE -> listOf(Manifest.permission.RECORD_AUDIO)
     // The reader may give only the approximate place.
     SiteAccess.LOCATION -> listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+    SiteAccess.POPUPS, SiteAccess.ADS -> emptyList()
 }
 
 /** First the reader decides about the site; then, once, the phone asks about the app. */

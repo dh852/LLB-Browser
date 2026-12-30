@@ -32,6 +32,9 @@ class BrowserTab(url: String = "", title: String = "", val isPrivate: Boolean = 
     var progress by mutableIntStateOf(100)
     var loadProblem by mutableStateOf<LoadProblem?>(null)
 
+    /** The last thing the page was not allowed to do, until the reader has seen it. */
+    var stopped by mutableStateOf<Stopped?>(null)
+
     /** Null while the tab sleeps: it was not opened since the start, or gave its memory to others. */
     var web by mutableStateOf<ReaderWebView?>(null)
         internal set
@@ -66,11 +69,12 @@ class Tabs(
     }
 
     /** Opens a tab with this page, or with the start screen. */
-    fun add(url: String = "", isPrivate: Boolean = false) {
+    fun add(url: String = "", isPrivate: Boolean = false): BrowserTab {
         val tab = BrowserTab(isPrivate = isPrivate)
         all.add(all.indexOf(current) + 1, tab)
         show(tab)
         if (url.isNotEmpty()) tab.web?.open(url)
+        return tab
     }
 
     fun show(tab: BrowserTab) {

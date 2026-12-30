@@ -10,8 +10,13 @@ data class Visit(val url: String, val title: String, val time: Long)
 
 data class Bookmark(val id: Long, val url: String, val title: String)
 
-/** What a site can ask for. */
-enum class SiteAccess { CAMERA, MICROPHONE, LOCATION }
+/** What a site can be allowed to do. */
+enum class SiteAccess {
+    CAMERA, MICROPHONE, LOCATION, POPUPS, ADS;
+
+    /** The site asks for it itself. The rest is stopped unless the settings or the reader say otherwise. */
+    val isAsked get() = this < POPUPS
+}
 
 data class SiteRule(val host: String, val access: SiteAccess, val isAllowed: Boolean)
 
