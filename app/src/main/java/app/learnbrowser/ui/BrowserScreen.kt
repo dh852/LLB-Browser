@@ -355,12 +355,14 @@ private class TabListener(
         val language = model.languages?.target?.code ?: return
         scope.launch {
             val web = tab.web ?: return@launch
+            // At once, so that the page does not move away from under the finger.
+            model.aloud.hold(true)
             // A chapter ends with a link to the next one; it works without leaving the translate mode.
             val followed = web.followBookLink(x, y)
             val word = if (followed) null else web.wordAt(x, y, language)
             // While a page is read aloud, taps translate without the mode, so there is nothing to explain.
             if (model.aloud.state == null) model.countTap(foundWord = followed || word != null)
-            word?.let(model::openPopup)
+            if (word != null) model.openPopup(word) else model.aloud.hold(false)
         }
     }
 
