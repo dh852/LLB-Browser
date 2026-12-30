@@ -22,11 +22,12 @@ type tunnel struct{ server *tsnet.Server }
 // с таким именем, а на диске D у обычного пользователя нет на это прав («Access is denied»).
 const stateFolder = "tunnel"
 
-func newTunnel(dir string) *tunnel {
+func newTunnel(dir string, logf func(string, ...any)) *tunnel {
 	return &tunnel{&tsnet.Server{
 		Dir:      filepath.Join(dir, stateFolder),
 		Hostname: "reader",
-		UserLogf: func(string, ...any) {},
+		UserLogf: logf,
+		Logf:     logf,
 	}}
 }
 
@@ -106,4 +107,18 @@ func canFunnel(status *ipnstate.Status) bool {
 // Listen принимает соединения только из интернета. Шифрование заканчивается здесь: Tailscale не видит, что внутри.
 func (t *tunnel) Listen() (net.Listener, error) {
 	return t.server.ListenFunnel("tcp", ":443", tsnet.FunnelOnly())
+}
+
+// Certificate получает сертификат для адреса или берёт сохранённый. В первый раз это занимает до пары минут.
+func (t *tunnel) Certificate(ctx context.Context) error {
+	client, err := t.server.LocalClient()
+	if err != nil {
+		return err
+	}
+	domains := t.server.CertDomains()
+	if len(domains) == 0 {
+		return errors.New("Tailscale не назвал адрес")
+	}
+	_, _, err = client.CertPair(ctx, domains[0])
+	return err
 }

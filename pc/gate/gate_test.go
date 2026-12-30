@@ -170,7 +170,7 @@ func TestKeyGoesToOneInvitedPhone(t *testing.T) {
 }
 
 func TestStateFolderKeepsItsOwner(t *testing.T) {
-	if strings.EqualFold(filepath.Base(newTunnel(t.TempDir()).server.Dir), "tailscale") {
+	if strings.EqualFold(filepath.Base(newTunnel(t.TempDir(), t.Logf).server.Dir), "tailscale") {
 		t.Fatal("в Windows такая папка требует прав администратора")
 	}
 }

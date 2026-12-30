@@ -24,7 +24,7 @@ const (
 )
 
 func main() {
-	log.SetOutput(quiet{}) // Подробности работы Tailscale: они есть в его журнале в папке tunnel.
+	log.SetOutput(quiet{}) // Подробности пишутся в log.txt, а не в окно.
 	if len(os.Args) != 3 || (os.Args[1] != "setup" && os.Args[1] != "run") {
 		fmt.Fprintln(os.Stderr, "llb-gate setup|run <папка для данных>")
 		os.Exit(2)
@@ -60,7 +60,12 @@ func setup(ctx context.Context, dir string) error {
 		conn.Close()
 		return errors.New("сначала закрой окно start-ai")
 	}
-	tunnel := newTunnel(dir)
+	journal, closeJournal, err := openJournal(dir)
+	if err != nil {
+		return err
+	}
+	defer closeJournal()
+	tunnel := newTunnel(dir, journal.Printf)
 	defer tunnel.Close()
 	address, err := tunnel.Up(ctx, func(what, link string) {
 		fmt.Println()
@@ -107,7 +112,12 @@ func run(ctx context.Context, dir string) error {
 	failed := make(chan error, 2)
 	go func() { failed <- newServer(home).Serve(homeListener) }()
 
-	tunnel := newTunnel(dir)
+	journal, closeJournal, err := openJournal(dir)
+	if err != nil {
+		return err
+	}
+	defer closeJournal()
+	tunnel := newTunnel(dir, journal.Printf)
 	defer tunnel.Close()
 	address, err := tunnel.Up(ctx, func(string, string) {
 		fmt.Println("Вне дома: Tailscale просит войти заново. Закрой это окно и запусти away.bat. Дома ИИ работает как обычно.")
@@ -121,7 +131,7 @@ func run(ctx context.Context, dir string) error {
 	}
 	go func() { failed <- newServer(internetDoor(access, target)).Serve(listener) }()
 	home.SetAddress(address)
-	go tellWhenReachable(ctx, address)
+	go newCheck(address, tunnel.Certificate, journal).Run(ctx)
 
 	select {
 	case <-ctx.Done():
@@ -144,26 +154,6 @@ func newServer(handler http.Handler) *http.Server {
 type quiet struct{}
 
 func (quiet) Write(p []byte) (int, error) { return len(p), nil }
-
-// Обращается к своему адресу так же, как телефон, то есть через интернет.
-func tellWhenReachable(ctx context.Context, address string) {
-	client := &http.Client{Timeout: 20 * time.Second}
-	for start := time.Now(); time.Since(start) < 15*time.Minute; {
-		if response, err := client.Get(address + "/api/tags"); err == nil {
-			response.Body.Close()
-			if response.StatusCode == http.StatusUnauthorized {
-				fmt.Println("Вне дома: проверено, компьютер доступен через интернет.")
-				return
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(10 * time.Second):
-		}
-	}
-	fmt.Println("Вне дома: адрес пока не отвечает через интернет. Дома ИИ работает как обычно.")
-}
 
 // Все файлы программы остаются в dir, а не на диске C. Возвращает прежние настройки: они нужны браузеру.
 func keepFilesIn(dir string) ([]string, error) {
