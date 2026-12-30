@@ -226,10 +226,7 @@ class ReaderWebView(
         context,
         object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent): Boolean {
-                if (width > 0 && height > 0) {
-                    callReader("uncover(${e.x / width}, ${e.y / height})")
-                    lookForPicture(e)
-                }
+                if (width > 0 && height > 0) touch(e.x / width, e.y / height)
                 return false
             }
 
@@ -322,10 +319,10 @@ class ReaderWebView(
     /** What reader.js sees under the finger: a picture, a frame it cannot look into, or something else. Null until it has answered. */
     private var underFinger: JSONObject? = null
 
-    /** Asked for at the touch, because a long press has to be answered at once. */
-    private fun lookForPicture(e: MotionEvent) {
+    /** Takes covers away, then looks for a picture: already at the touch, because a long press has to be answered at once. */
+    private fun touch(x: Float, y: Float) {
         underFinger = null
-        evaluateJavascript("window.__reader && __reader.pictureAt(${e.x / width}, ${e.y / height})") { underFinger = runCatching { JSONObject(it) }.getOrNull() }
+        evaluateJavascript("window.__reader && (__reader.uncover($x, $y), __reader.pictureAt($x, $y))") { underFinger = runCatching { JSONObject(it) }.getOrNull() }
     }
 
     /** False lets the page have the long press, which selects text. */

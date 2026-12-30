@@ -9,6 +9,7 @@ import app.learnbrowser.ai.ComputerFinder
 import app.learnbrowser.ai.LanguagePair
 import app.learnbrowser.ai.PageContext
 import app.learnbrowser.ai.BaseForm
+import app.learnbrowser.ai.Presence
 import app.learnbrowser.ai.WordKind
 import app.learnbrowser.ai.WordMeaning
 import app.learnbrowser.data.Language
@@ -252,6 +253,25 @@ class ComputerAiServiceTest {
         assertNull(server.takeRequest().headers["Authorization"])
         assertEquals(0, internet.requestCount)
         internet.close()
+    }
+
+    @Test
+    fun `the computer is on only when it answers now`() = runBlocking {
+        fun tags() = server.enqueue(MockResponse(body = """{"models":[{"name":"gemma"}]}"""))
+        val distant = awayService(nobody)
+        tags()
+        assertEquals(Presence.AWAY to listOf("gemma"), distant.presence(search = true))
+        assertEquals("Bearer secret", server.takeRequest().headers["Authorization"])
+        server.enqueue(MockResponse(code = 502))
+        assertEquals("the way to it works, but nobody answers", Presence.OFF, distant.presence(search = true).first)
+        away = null
+        assertEquals(Presence.OFF, distant.presence(search = true).first)
+
+        val home = ComputerAiService({ Computer("127.0.0.1:${server.port}", "gemma") }, {}, strangeWifi)
+        tags()
+        assertEquals(Presence.HOME, home.presence(search = false).first)
+        server.close()
+        assertEquals(Presence.OFF, home.presence(search = true).first)
     }
 
     @Test

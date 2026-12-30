@@ -36,6 +36,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.learnbrowser.BrowserViewModel
 import app.learnbrowser.ComputerSearch
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import app.learnbrowser.ai.Presence
 import app.learnbrowser.R
 import app.learnbrowser.ai.Computer
 import app.learnbrowser.data.SavedWord
@@ -53,9 +60,35 @@ internal fun SubScreen(title: String, onBack: () -> Unit, content: @Composable (
         }
     }
 
+/** Whether the computer answers right now. */
+@Composable
+private fun PresenceLine(presence: Presence?) {
+    val colors = MaterialTheme.colorScheme
+    val color = when (presence) {
+        null -> colors.outline
+        Presence.OFF -> colors.error
+        else -> if (colors.surface.luminance() < 0.5f) Color(0xFF7BD88F) else Color(0xFF1B7F3B)
+    }
+    Row(Modifier.padding(vertical = 4.dp), Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.padding(top = 5.dp).size(12.dp).background(color, CircleShape))
+        Text(
+            stringResource(
+                when (presence) {
+                    null -> R.string.computer_checking
+                    Presence.HOME -> R.string.computer_at_home
+                    Presence.AWAY -> R.string.computer_over_internet
+                    Presence.OFF -> R.string.computer_silent
+                },
+            ),
+            color = if (presence == Presence.OFF) colors.error else colors.onSurface,
+        )
+    }
+}
+
 @Composable
 fun ComputerSection(
     computer: Computer?,
+    presence: Presence?,
     models: List<String>,
     search: ComputerSearch,
     worksAway: Boolean,
@@ -69,7 +102,9 @@ fun ComputerSection(
             Text(stringResource(R.string.computer_connected, computer.address), Modifier.weight(1f))
             TextButton(onForget) { Text(stringResource(R.string.forget_computer)) }
         }
-        Text(
+        PresenceLine(presence)
+        // How it works when it is on would only confuse now.
+        if (presence != Presence.OFF) Text(
             stringResource(if (worksAway) R.string.works_away else R.string.works_at_home),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

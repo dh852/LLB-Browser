@@ -19,6 +19,7 @@ import app.learnbrowser.ai.Computer
 import app.learnbrowser.ai.ComputerAiService
 import app.learnbrowser.ai.ComputerVoice
 import app.learnbrowser.ai.LanguagePair
+import app.learnbrowser.ai.Presence
 import app.learnbrowser.ai.PageContext
 import app.learnbrowser.ai.WordKind
 import app.learnbrowser.ai.WordMeaning
@@ -61,6 +62,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -253,6 +255,27 @@ class BrowserViewModel(
     /** Models on the computer, for the choice in the settings. */
     var models by mutableStateOf(emptyList<String>())
         private set
+    /** Whether the computer answers now. Null until it is known. */
+    var presence by mutableStateOf<Presence?>(null)
+        private set
+
+    /** Runs while the settings show the computer, which may be switched off or on meanwhile. */
+    suspend fun watchComputer() {
+        var isFirst = true
+        while (true) {
+            val asked = computer ?: return
+            val (now, found) = computers?.presence(search = isFirst) ?: return
+            if (computer?.address == asked.address) {
+                computer = settings.computer
+                presence = now
+                if (found.isNotEmpty()) models = found
+                if (now == Presence.HOME && isFirst) pair(settings.computer?.address ?: asked.address)
+            }
+            isFirst = false
+            delay(5000)
+        }
+    }
+
     val savedTabs: List<SavedTab> get() = settings.tabs
     val savedCurrentTab: Int get() = settings.currentTab
 
@@ -289,6 +312,7 @@ class BrowserViewModel(
                 else -> ComputerSearch.IDLE
             }
             if (found != null && models.isNotEmpty()) {
+                presence = Presence.HOME
                 use(Computer(found.first, computer?.model?.takeIf { it in models } ?: models.first()))
                 pair(found.first)
             }
@@ -306,16 +330,12 @@ class BrowserViewModel(
 
     /** The address of the computer may have changed since the settings were last open, so what they show is refreshed. */
     fun openSettings(part: Screen = Screen.SETTINGS) {
+        // What was true a minute ago may not be true any more.
+        if (screen !in PARTS && screen != Screen.SETTINGS) presence = null
         screen = part
         computer = settings.computer
         search = ComputerSearch.IDLE
-        val address = computer?.address ?: return
         worksAway = settings.away != null
-        viewModelScope.launch {
-            val found = computers?.models(address)
-            models = found.orEmpty()
-            if (found != null) pair(address)
-        }
     }
 
     /** How to connect the computer. */
@@ -334,6 +354,7 @@ class BrowserViewModel(
 
     fun forgetComputer() {
         use(null)
+        presence = null
         settings.away = null
         worksAway = false
     }

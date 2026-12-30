@@ -32,6 +32,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import app.learnbrowser.BrowserViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.runtime.LaunchedEffect
+import app.learnbrowser.ai.Presence
 import app.learnbrowser.R
 import app.learnbrowser.Screen
 import app.learnbrowser.data.SiteRule
@@ -39,6 +44,7 @@ import app.learnbrowser.data.SiteRule
 @Composable
 fun SettingsScreen(model: BrowserViewModel, onBack: () -> Unit) = SubScreen(stringResource(R.string.settings), onBack) {
     val languages = model.languages ?: return@SubScreen
+    WatchComputer(model)
     Column(Modifier.verticalScroll(rememberScrollState())) {
         PartRow(
             R.drawable.ic_globe, stringResource(R.string.settings_languages),
@@ -46,7 +52,14 @@ fun SettingsScreen(model: BrowserViewModel, onBack: () -> Unit) = SubScreen(stri
         ) { model.openSettings(Screen.SETTINGS_LANGUAGES) }
         PartRow(
             R.drawable.ic_computer, stringResource(R.string.settings_ai),
-            stringResource(if (model.computer != null) R.string.settings_ai_on else R.string.settings_ai_off),
+            stringResource(
+                when {
+                    model.computer == null -> R.string.settings_ai_off
+                    model.presence == null -> R.string.computer_checking
+                    model.presence == Presence.OFF -> R.string.settings_ai_silent
+                    else -> R.string.settings_ai_on
+                },
+            ),
         ) { model.openSettings(Screen.SETTINGS_AI) }
         PartRow(
             R.drawable.ic_voice, stringResource(R.string.voices), stringResource(R.string.voices_note),
@@ -107,12 +120,20 @@ fun LanguageSettings(model: BrowserViewModel, onBack: () -> Unit) = Part(R.strin
     }
 }
 
+/** Asks the computer again and again, but only while the app is on the screen. */
+@Composable
+private fun WatchComputer(model: BrowserViewModel) {
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(owner, model.computer?.address) { owner.repeatOnLifecycle(Lifecycle.State.STARTED) { model.watchComputer() } }
+}
+
 @Composable
 fun AiSettings(model: BrowserViewModel, onBack: () -> Unit) = Part(R.string.settings_ai, onBack) {
+    WatchComputer(model)
     Text(stringResource(R.string.ai_note), style = MaterialTheme.typography.bodyMedium)
     OutlinedButton(model::openGuide) { Text(stringResource(R.string.open_guide)) }
     ComputerSection(
-        model.computer, model.models, model.search, model.worksAway,
+        model.computer, model.presence, model.models, model.search, model.worksAway,
         model::findComputer, model::connectTo, model::chooseModel, model::forgetComputer,
     )
 }

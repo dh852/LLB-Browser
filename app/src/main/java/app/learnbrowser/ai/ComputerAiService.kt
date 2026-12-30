@@ -29,6 +29,9 @@ data class Computer(val address: String, val model: String)
 /** How to reach the same computer over the internet. Only a phone with the [key] is let in. */
 data class Away(val address: String, val key: String)
 
+/** Where the computer answers from. */
+enum class Presence { HOME, AWAY, OFF }
+
 /**
  * Talks to Ollama, the program that runs the language model on the user's own computer.
  * API: https://github.com/ollama/ollama/blob/main/docs/api.md
@@ -50,16 +53,18 @@ class ComputerAiService(
         .build()
     private val quick = http.newBuilder().readTimeout(3, TimeUnit.SECONDS).build()
     private val distant = http.newBuilder().connectTimeout(10, TimeUnit.SECONDS).build()
+    private val quickDistant = distant.newBuilder().callTimeout(10, TimeUnit.SECONDS).build()
 
     /** The Wi-Fi network in which the computer was not found but answered over the internet. */
     private var foreignNetwork: List<String>? = null
     private var lastPairing = 0L
 
     /** Names of the models on that computer, or null when there is no Ollama at this address. */
-    suspend fun models(address: String): List<String>? = withContext(Dispatchers.IO) {
-        val url = url(address, "api/tags") ?: return@withContext null
+    suspend fun models(address: String): List<String>? = url(address, "api/tags")?.let { models(quick, Request.Builder().url(it)) }
+
+    private suspend fun models(client: OkHttpClient, request: Request.Builder): List<String>? = withContext(Dispatchers.IO) {
         try {
-            quick.newCall(Request.Builder().url(url).build()).execute().use { response ->
+            client.newCall(request.build()).execute().use { response ->
                 if (!response.isSuccessful) return@use null
                 val models = JSONObject(response.body.string()).getJSONArray("models")
                 List(models.length()) { models.getJSONObject(it).getString("name") }
@@ -69,6 +74,22 @@ class ComputerAiService(
         } catch (_: JSONException) {
             null
         }
+    }
+
+    /** Whether the computer answers right now, and with which models. [search] also looks for it at other addresses. */
+    suspend fun presence(search: Boolean): Pair<Presence, List<String>> {
+        val known = computer() ?: return Presence.OFF to emptyList()
+        if (isInWifi()) {
+            models(known.address)?.let { return Presence.HOME to it }
+            if (search) find(known.model)?.let { (address, models) ->
+                onMoved(known.copy(address = address))
+                return Presence.HOME to models
+            }
+        }
+        val away = away() ?: return Presence.OFF to emptyList()
+        val url = "${away.address}/api/tags".toHttpUrlOrNull() ?: return Presence.OFF to emptyList()
+        val models = models(quickDistant, Request.Builder().url(url).header("Authorization", "Bearer ${away.key}"))
+        return if (models == null) Presence.OFF to emptyList() else Presence.AWAY to models
     }
 
     /** Searches the Wi-Fi network. With [model], only a computer that has this model counts. */

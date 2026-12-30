@@ -400,4 +400,9 @@
     <string name="files_going">Files downloading: %1$d</string>
     <string name="file_done">Downloaded</string>
     <string name="private_file">Private file</string>
+    <string name="computer_checking">Checking the connection to the computer…</string>
+    <string name="computer_at_home">Connected in the home network</string>
+    <string name="computer_over_internet">Connected over the internet</string>
+    <string name="computer_silent">No connection. The computer is off, or start-ai is not running on it. When it answers again, the browser will connect by itself.</string>
+    <string name="settings_ai_silent">No connection to the computer</string>
 </resources>

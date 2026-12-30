@@ -403,4 +403,9 @@
     <string name="files_going">Скачивается файлов: %1$d</string>
     <string name="file_done">Файл скачан</string>
     <string name="private_file">Приватный файл</string>
+    <string name="computer_checking">Проверяю связь с компьютером…</string>
+    <string name="computer_at_home">На связи, в домашней сети</string>
+    <string name="computer_over_internet">На связи через интернет</string>
+    <string name="computer_silent">Нет связи. Компьютер выключен, или на нём не запущен «start-ai». Когда он снова ответит, браузер подключится сам.</string>
+    <string name="settings_ai_silent">Нет связи с компьютером</string>
 </resources>
