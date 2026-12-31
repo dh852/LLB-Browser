@@ -21,18 +21,23 @@ final class Walk: XCTestCase {
     }
 
     private func find(_ text: String) -> XCUIElement {
+        let same = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", text)).firstMatch
+        if same.exists { return same }
+        return near(text)
+    }
+
+    private func near(_ text: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@ OR placeholderValue CONTAINS[c] %@", text, text)).firstMatch
     }
 
     @discardableResult
     private func press(_ text: String, wait: TimeInterval = 8) -> Bool {
-        let one = find(text)
-        guard one.waitForExistence(timeout: wait) else {
+        guard near(text).waitForExistence(timeout: wait) else {
             print("MISSING \(self.name) \(text)")
             shot("missing")
             return false
         }
-        one.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        find(text).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         sleep(1)
         return true
     }
@@ -63,6 +68,12 @@ final class Walk: XCTestCase {
         press("Меню")
         press(item)
         sleep(1)
+    }
+
+    private func swipeBack() {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)))
+        sleep(2)
     }
 
     func test1Words() {
@@ -117,7 +128,15 @@ final class Walk: XCTestCase {
         shot("downloads")
         press("story", wait: 3)
         sleep(4)
+        shot("book-question")
+        press("Открыть", wait: 3)
+        sleep(4)
         shot("book")
+        tap(0.5, 0.5)
+        shot("book-tap")
+        app.swipeUp()
+        sleep(1)
+        shot("book-below")
     }
 
     func test4Player() {
@@ -155,11 +174,37 @@ final class Walk: XCTestCase {
         for name in ["Голоса", "Приватность", "ИИ на компьютере", "Плеер"] {
             if press(name) {
                 shot(name)
-                app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
-                    .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)))
-                sleep(1)
+                swipeBack()
             }
         }
         shot("after-back")
+    }
+
+    func test7Ads() {
+        begin()
+        sleep(25)
+        site("ads.html")
+        shot("ads")
+        press("Next page")
+        sleep(3)
+        shot("next")
+        swipeBack()
+        shot("swiped-back")
+        menu("История")
+        shot("history")
+    }
+
+    func test8Whole() {
+        begin()
+        site("player.html")
+        tap(0.5, 0.35)
+        sleep(6)
+        tap(0.5, 0.35)
+        tap(0.875, 0.463)
+        sleep(3)
+        shot("whole")
+        tap(0.5, 0.5)
+        sleep(1)
+        shot("whole-buttons")
     }
 }
