@@ -14,19 +14,25 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.konan
             ~/.gradle/caches
-          key: ios-sim-${{ hashFiles('ios/build.gradle.kts') }}
+          key: ios-sim2-${{ hashFiles('ios/build.gradle.kts') }}
       - run: brew install xcodegen
       - run: ios/pack.sh IosSimulatorArm64 Debug
+      - uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.konan
+            ~/.gradle/caches
+          key: ios-sim2-${{ hashFiles('ios/build.gradle.kts') }}
       - name: Build
         run: |
           cd ios
           xcodebuild build-for-testing -project LLB.xcodeproj -scheme LLB -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 17' \
-            -derivedDataPath build/xcode CODE_SIGNING_ALLOWED=NO > build/xcode.log 2>&1 || { grep -E "error|warning: Could not|Undefined|undefined" build/xcode.log | head -60; tail -30 build/xcode.log; exit 1; }
+            -derivedDataPath build/xcode CODE_SIGNING_ALLOWED=NO > build/xcode.log 2>&1 || { grep -E "error: |Undefined|undefined|ld: " build/xcode.log | cut -c1-500 | head -60; tail -12 build/xcode.log; exit 1; }
       - name: Walk through the app
         run: |
           cd ios
@@ -44,3 +50,38 @@ jobs:
         with:
           name: shots
           path: /tmp/shots
+  phone:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.konan
+            ~/.gradle/caches
+          key: ios-phone2-${{ hashFiles('ios/build.gradle.kts') }}
+      - run: brew install xcodegen
+      - run: ios/pack.sh IosArm64 Release
+      - uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.konan
+            ~/.gradle/caches
+          key: ios-phone2-${{ hashFiles('ios/build.gradle.kts') }}
+      - name: Build
+        run: |
+          cd ios
+          xcodebuild build -project LLB.xcodeproj -target LLB -configuration Release -sdk iphoneos SYMROOT="$PWD/build/out" \
+            CODE_SIGNING_ALLOWED=NO > build/xcode.log 2>&1 || { grep -E "error: |Undefined|undefined|ld: " build/xcode.log | cut -c1-500 | head -60; tail -12 build/xcode.log; exit 1; }
+      - name: Pack for installing
+        run: |
+          cd ios/build
+          mkdir -p Payload && cp -R out/Release-iphoneos/LLB.app Payload/
+          du -sh Payload/LLB.app Payload/LLB.app/* | sort -h | tail
+          lipo -info Payload/LLB.app/LLB; plutil -p Payload/LLB.app/Info.plist
+          zip -qry llb.ipa Payload && ls -la llb.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ipa
+          path: ios/build/llb.ipa

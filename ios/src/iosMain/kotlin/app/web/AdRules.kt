@@ -112,7 +112,11 @@ internal object AdRules {
         val kinds = types?.joinToString(",", "[", "]") { "\"$it\"" } ?: if (isWhole) WITH_FRAMES else EVERYTHING
         // A site itself is never stopped, only what other sites take from it.
         val foreign = if (load.isEmpty() && !isAllowed && (types == null || "document" in types)) ",\"load-type\":[\"third-party\"]" else load
-        fun list(name: String, all: List<String>) = if (all.isEmpty()) "" else all.filter { it.all { c -> c.code in 33..126 && c != '"' } }.joinToString(",", ",\"$name\":[", "]") { "\"*$it\"" }
+        // One rule that the phone does not understand spoils the whole list.
+        fun isPlain(site: String) = site.isNotEmpty() && site.all { it in 'a'..'z' || it in '0'..'9' || it == '.' || it == '-' }
+        if (sites.isNotEmpty()) sites = sites.map { it.lowercase() }.filter(::isPlain).ifEmpty { return null }
+        others = others.map { it.lowercase() }.filter(::isPlain)
+        fun list(name: String, all: List<String>) = if (all.isEmpty()) "" else all.joinToString(",", ",\"$name\":[", "]") { "\"*$it\"" }
         return "{\"trigger\":{\"url-filter\":${JSONObject.quote(filter)},\"resource-type\":$kinds$foreign${list("if-domain", sites)}${list("unless-domain", others)}}," +
             "\"action\":{\"type\":\"${if (isAllowed) "ignore-previous-rules" else "block"}\"}}" to isAllowed
     }
