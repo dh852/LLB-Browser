@@ -40,6 +40,20 @@ class Settings(context: Context) {
         putInt("current_tab", current)
     }
 
+    /** The app's own player on the pages. */
+    var hasPlayer: Boolean
+        get() = prefs.getBoolean("has_player", true)
+        set(value) = prefs.edit { putBoolean("has_player", value) }
+
+    /** 0 for no subtitles, 1 for the original, 2 for the original and the translation. */
+    var subtitleLines: Int
+        get() = prefs.getInt("subtitle_lines", 0)
+        set(value) = prefs.edit { putInt("subtitle_lines", value) }
+
+    var playerSpeed: Float
+        get() = prefs.getFloat("player_speed", 1f)
+        set(value) = prefs.edit { putFloat("player_speed", value) }
+
     var keepsHistory: Boolean
         get() = prefs.getBoolean("keeps_history", true)
         set(value) = prefs.edit { putBoolean("keeps_history", value) }

@@ -27,6 +27,8 @@ class FilesModel(
     private val io: CoroutineDispatcher,
     private val clock: () -> Long = SystemClock::elapsedRealtime,
     private val onBook: (Uri) -> Unit,
+    /** Shows a picture, a video or a sound; false when another app has to do it. */
+    private val onShow: (Entry) -> Boolean = { false },
 ) {
     enum class Notice { SAVED, NOT_SAVED, NOT_MOVED, NOT_DELETED, NAME_TAKEN, NOT_OPENED, APP_ELSEWHERE }
 
@@ -300,11 +302,15 @@ class FilesModel(
             // Only the system may offer to install an app, and it does so in its own list of files.
             entry.isApp && entry.folder.area != Area.DEVICE -> notice = Notice.APP_ELSEWHERE
             entry.isApp -> if (!start(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS))) notice = Notice.NOT_OPENED
-            else -> {
-                val view = Intent(Intent.ACTION_VIEW).setDataAndType(address, entry.type.ifEmpty { "*/*" }).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                if (!start(view)) notice = Notice.NOT_OPENED
-            }
+            (entry.isPicture || entry.isVideo || entry.isSound) && onShow(entry) -> Unit
+            else -> openElsewhere(entry)
         }
+    }
+
+    /** In another app of the phone. */
+    fun openElsewhere(entry: Entry) {
+        val view = Intent(Intent.ACTION_VIEW).setDataAndType(entry.address, entry.type.ifEmpty { "*/*" }).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (entry.address == null || !start(view)) notice = Notice.NOT_OPENED
     }
 
     fun share(what: List<Entry>) {

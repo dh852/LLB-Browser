@@ -423,10 +423,12 @@
    * Called when a finger touches the screen. Ads leave empty transparent frames over the text, and some
    * pages forbid selecting it; both would stop a long press from selecting the word under the finger.
    */
+  const PLAYER = '[data-llb-player]';
+
   function uncover(fx, fy) {
     const [x, y] = toPage(fx, fy);
     const top = document.elementFromPoint(x, y);
-    if (!top || top.closest(NOT_TEXT)) return;
+    if (!top || top.closest(NOT_TEXT) || top.closest(PLAYER)) return;
     const letter = hiddenLetterAt(x, y);
     if (!letter) return;
     for (let i = 0; i < 5; i++) {
@@ -445,6 +447,8 @@
   /** The picture at a point, also under empty elements that lie over it. Nothing where text is in front. */
   function pictureAt(fx, fy) {
     const [x, y] = toPage(fx, fy);
+    // The app's own player answers its touches by itself.
+    if (document.elementFromPoint(x, y)?.closest(PLAYER)) return { player: true };
     const isInside = (r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
     for (const el of document.elementsFromPoint(x, y)) {
       const src = el.tagName === 'IMG' && (el.currentSrc || el.src);

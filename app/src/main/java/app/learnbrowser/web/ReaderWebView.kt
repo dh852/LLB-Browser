@@ -29,6 +29,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import app.learnbrowser.FullScreen
 import app.learnbrowser.R
 import app.learnbrowser.adblock.AdBlocker
 import app.learnbrowser.adblock.Counted
@@ -77,7 +78,7 @@ data class PageState(val url: String, val title: String, val canGoBack: Boolean,
 @SuppressLint("SetJavaScriptEnabled", "ViewConstructor")
 class ReaderWebView(
     context: Context, private val listener: Listener, private val books: BookPages? = null, val isPrivate: Boolean = false,
-    private val ads: AdBlocker? = null,
+    private val ads: AdBlocker? = null, private val player: PagePlayer.Ear? = null,
 ) : WebView(context), TranslatedPage {
     interface Listener {
         /**
@@ -105,6 +106,9 @@ class ReaderWebView(
 
         /** The reader has followed a link that opens in a new tab. */
         fun onNewTab(url: String) = Unit
+
+        /** The page takes the whole screen, or with null gives it back. */
+        fun onFullScreen(full: FullScreen?) = Unit
 
         /** The page has closed itself. */
         fun onClosed() = Unit
@@ -235,9 +239,14 @@ class ReaderWebView(
                     selecting = false
                     // The page may not end the selection itself, for example when the tap lands on an ad.
                     callReader("deselect()")
+                } else if (underFinger?.has("player") == true) {
+                    // The buttons of the player work in the translate mode too.
+                    return false
                 } else if (translating && width > 0 && height > 0) {
                     tapTaken = true
                     listener.onTap(e.x / width, e.y / height, doubleTap.isSecond(e))
+                } else if (underFinger?.has("frame") != true) {
+                    listener.onMoved()
                 }
                 return false
             }
@@ -254,6 +263,7 @@ class ReaderWebView(
 
     init {
         if (isPrivate) Incognito.join(this)
+        player?.let { PagePlayer.join(this, it) }
         settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -282,6 +292,10 @@ class ReaderWebView(
             }
 
             override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message) = openWindow(isUserGesture, resultMsg)
+
+            override fun onShowCustomView(view: View, callback: CustomViewCallback) = listener.onFullScreen(FullScreen(view, callback))
+
+            override fun onHideCustomView() = listener.onFullScreen(null)
 
             override fun onCloseWindow(window: WebView) = listener.onClosed()
 

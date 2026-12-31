@@ -1,8 +1,10 @@
 package app.learnbrowser.ui
 
+import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
+import android.net.Uri
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.Image
@@ -54,7 +56,6 @@ import app.learnbrowser.R
 import app.learnbrowser.web.PagePicture
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /** The menu of a held picture, the picture itself and what there is to say about them. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -96,8 +97,9 @@ internal fun PictureMenu(picture: PagePicture, onDownload: () -> Unit, onShow: (
 
 /** The picture on the whole screen. Two fingers make it bigger, and so does a double tap. */
 @Composable
-private fun PictureViewer(file: File, onClose: () -> Unit) = Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-    val picture by produceState<Result<Bitmap>?>(null, file) { value = withContext(Dispatchers.IO) { read(file) } }
+private fun PictureViewer(file: Uri, onClose: () -> Unit) = Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    val context = LocalContext.current
+    val picture by produceState<Result<Bitmap>?>(null, file) { value = withContext(Dispatchers.IO) { read(context.contentResolver, file) } }
     var scale by remember { mutableFloatStateOf(1f) }
     var shift by remember { mutableStateOf(Offset.Zero) }
     Box(
@@ -133,13 +135,15 @@ private fun PictureViewer(file: File, onClose: () -> Unit) = Dialog(onClose, Dia
 
 private const val MAX_SIDE = 4096
 
-private fun read(file: File): Result<Bitmap> = runCatching {
-    if (Build.VERSION.SDK_INT >= 28) ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+private fun read(resolver: ContentResolver, file: Uri): Result<Bitmap> = runCatching {
+    if (Build.VERSION.SDK_INT >= 28) ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, file)) { decoder, info, _ ->
         decoder.setTargetSampleSize((maxOf(info.size.width, info.size.height) / MAX_SIDE + 1).coerceAtLeast(1))
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
     } else {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.path, bounds)
-        BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = maxOf(bounds.outWidth, bounds.outHeight) / MAX_SIDE + 1 })!!
+        resolver.openInputStream(file)!!.use { BitmapFactory.decodeStream(it, null, bounds) }
+        resolver.openInputStream(file)!!.use {
+            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = maxOf(bounds.outWidth, bounds.outHeight) / MAX_SIDE + 1 })!!
+        }
     }
 }

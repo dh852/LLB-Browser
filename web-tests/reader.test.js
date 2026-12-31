@@ -459,3 +459,8 @@ test('a held picture is found under an empty sheet, but text in front of it wins
   assert.deepEqual(await at(30, 22), {});
   assert.deepEqual(await at(40, 245), {});
 });
+
+test('touches of the own player are told apart', async () => {
+  const page = await open('<p>Some text to read here</p><div data-llb-player style="position:fixed;inset:300px 0 0 0"></div>');
+  assert.deepEqual(await page.evaluate(() => [window.__reader.pictureAt(0.5, 0.8), window.__reader.pictureAt(0.2, 0.05)]), [{ player: true }, {}]);
+});

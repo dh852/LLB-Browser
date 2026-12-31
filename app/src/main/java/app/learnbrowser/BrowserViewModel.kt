@@ -50,6 +50,7 @@ import app.learnbrowser.data.WordStatus
 import app.learnbrowser.data.WordStore
 import app.learnbrowser.web.LearningWord
 import app.learnbrowser.web.PageText
+import app.learnbrowser.web.PagePlayer
 import app.learnbrowser.web.PageTranslation
 import app.learnbrowser.web.SavedTab
 import app.learnbrowser.web.TranslatedPage
@@ -69,7 +70,7 @@ import kotlinx.coroutines.withContext
 
 enum class Screen {
     ONBOARDING, BROWSER, WORDS, REVIEW, BOOKS, DOWNLOADS, HISTORY,
-    SETTINGS, SETTINGS_LANGUAGES, SETTINGS_AI, SETTINGS_VOICE, SETTINGS_PRIVACY, SETTINGS_ADS, GUIDE,
+    SETTINGS, SETTINGS_LANGUAGES, SETTINGS_AI, SETTINGS_VOICE, SETTINGS_PRIVACY, SETTINGS_ADS, SETTINGS_PLAYER, GUIDE,
 }
 
 enum class ComputerSearch { IDLE, RUNNING, NOT_FOUND, NO_MODELS, NO_WIFI, INTERNET_ADDRESS }
@@ -211,7 +212,17 @@ class BrowserViewModel(
     val aloud = AloudModel(application, viewModelScope, settings, aloudPack, computerVoice, worldVoice, finder = languageFinder) { listOfNotNull(languages?.target, languages?.native) }
 
     val pictures = PicturesModel(application, viewModelScope, io, onOffer = ::offerFile)
-    val files = FilesModel(application, viewModelScope, io, onBook = ::addBook)
+    val player = PlayerModel(
+        application, viewModelScope, io, settings, pageTranslator, languageFinder, { languages }, { learningWords }, onWord = ::openPopup, onClose = ::closePopup,
+    )
+    val files: FilesModel = FilesModel(application, viewModelScope, io, onBook = ::addBook) { entry ->
+        when {
+            entry.isPicture -> pictures.open(entry)
+            player.isOn && PagePlayer.isSupported -> player.shown = entry
+            else -> return@FilesModel false
+        }
+        true
+    }
     val sites = Sites(application, settings, viewModelScope, io)
     val suggestions = Suggestions(settings, sites, io)
 
@@ -747,7 +758,7 @@ class BrowserViewModel(
     }
 
     private companion object {
-        val PARTS = setOf(Screen.SETTINGS_LANGUAGES, Screen.SETTINGS_AI, Screen.SETTINGS_VOICE, Screen.SETTINGS_PRIVACY, Screen.SETTINGS_ADS)
+        val PARTS = setOf(Screen.SETTINGS_LANGUAGES, Screen.SETTINGS_AI, Screen.SETTINGS_VOICE, Screen.SETTINGS_PRIVACY, Screen.SETTINGS_ADS, Screen.SETTINGS_PLAYER)
         /** Words in one round of cards; more than this is tiring. */
         const val ROUND = 30
         private const val MISSED_TAPS = 3

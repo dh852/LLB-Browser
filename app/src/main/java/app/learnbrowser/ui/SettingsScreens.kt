@@ -71,6 +71,10 @@ fun SettingsScreen(model: BrowserViewModel, onBack: () -> Unit) = SubScreen(stri
             R.drawable.ic_block, stringResource(R.string.settings_ads),
             stringResource(if (model.ads.isOn) R.string.settings_ads_on else R.string.settings_ads_off),
         ) { model.openSettings(Screen.SETTINGS_ADS) }
+        PartRow(
+            R.drawable.ic_movie, stringResource(R.string.settings_player),
+            stringResource(if (model.player.isOn) R.string.settings_player_on else R.string.settings_player_off),
+        ) { model.openSettings(Screen.SETTINGS_PLAYER) }
         val context = LocalContext.current
         val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
         Text(

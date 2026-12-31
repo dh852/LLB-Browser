@@ -296,6 +296,7 @@ private fun EntryActions(files: FilesModel, what: List<Entry>, onClose: () -> Un
         if (files.deviceNeedsPermission && what.any { it.folder.area != Area.DEVICE }) Item(R.string.move_to_device, onClose) { withDevice { files.move(what, Folder.DEVICE) } }
         what.singleOrNull()?.takeIf { it.folder.area != Area.DEVICE }?.let { Item(R.string.rename, onClose) { onAsk(Ask.Rename(it)) } }
     }
+    what.singleOrNull()?.takeIf { it.isPicture || it.isVideo || it.isSound }?.let { Item(R.string.open_elsewhere, onClose) { files.openElsewhere(it) } }
     if (what.none { it.isFolder }) Item(R.string.share, onClose) { files.share(what) }
     if (!isOwn) Text(
         stringResource(R.string.foreign_file), Modifier.size(width = 260.dp, height = 88.dp).padding(horizontal = 12.dp, vertical = 8.dp),

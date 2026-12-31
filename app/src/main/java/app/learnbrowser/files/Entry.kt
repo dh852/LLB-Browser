@@ -52,6 +52,7 @@ data class Entry(
     val key get() = place.toString()
     val isBook get() = !isFolder && isBook(name, type)
     val isPicture get() = type.startsWith("image/") && type != "image/svg+xml"
+    val isSound get() = type.startsWith("audio/")
     val isVideo get() = type.startsWith("video/")
     val isApp get() = type == APP_TYPE || name.endsWith(".apk", ignoreCase = true)
 

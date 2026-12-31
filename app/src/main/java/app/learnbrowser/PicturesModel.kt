@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -31,7 +32,7 @@ class PicturesModel(
     var held by mutableStateOf<PagePicture?>(null)
 
     /** The picture that fills the screen. */
-    var shown by mutableStateOf<File?>(null)
+    var shown by mutableStateOf<Uri?>(null)
     var isLoading by mutableStateOf(false)
         private set
     var notice by mutableStateOf<Notice?>(null)
@@ -58,7 +59,12 @@ class PicturesModel(
         }
     }
 
-    fun show() = withFile { shown = it }
+    fun show() = withFile { shown = Uri.fromFile(it) }
+
+    /** From the downloads. */
+    fun open(entry: Entry) {
+        shown = entry.address
+    }
 
     fun download() {
         val picture = held ?: return

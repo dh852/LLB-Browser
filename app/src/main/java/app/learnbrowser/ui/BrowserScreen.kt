@@ -73,6 +73,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
 import app.learnbrowser.BrowserViewModel
+import app.learnbrowser.FullScreen
 import app.learnbrowser.R
 import app.learnbrowser.Screen
 import app.learnbrowser.aloud.AloudPage
@@ -128,7 +129,7 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
         model.ads.start()
         tabs = Tabs(
             model.savedTabs, model.savedCurrentTab,
-            createWeb = { tab -> ReaderWebView(context, TabListener(model, scope, tab) { tabs }, model.bookPages, tab.isPrivate, model.ads) },
+            createWeb = { tab -> ReaderWebView(context, TabListener(model, scope, tab) { tabs }, model.bookPages, tab.isPrivate, model.ads, { message, isMain, reply -> if (tab === tabs.current) model.player.hear(message, isMain, isLocal = false, reply) }) },
             save = model::saveTabs,
         )
         Incognito.cleanUp()
@@ -242,6 +243,8 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
     LaunchedEffect(tab, url) { siteFacts = null }
     // Taps that missed the words in another tab do not count here.
     LaunchedEffect(tab) { model.closeModeHint() }
+    // A link from another app opens a tab of its own.
+    LaunchedEffect(tab) { model.player.full?.leave() }
     val showSite: () -> Unit = {
         model.closePopup()
         scope.launch {
@@ -382,7 +385,7 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                     }
                     Appearing(model.popup) { popup ->
                         WordPopupCard(popup, model::mark, model::say) {
-                            scope.launch { model.explain(popup.word, popup.sentence, web.seenAround(model.contextLimit(EXPLAIN_CONTEXT))) }
+                            scope.launch { model.explain(popup.word, popup.sentence, model.player.context ?: web.seenAround(model.contextLimit(EXPLAIN_CONTEXT))) }
                         }
                     }
                 }
@@ -558,6 +561,7 @@ private class TabListener(
             if (word != null && model.aloud.state != null) {
                 delay(time + ViewConfiguration.getDoubleTapTimeout() - SystemClock.uptimeMillis())
             }
+            if (word != null) model.player.context = null
             if (word != null) model.openPopup(word) else model.aloud.hold(false)
         }
     }
@@ -652,6 +656,10 @@ private class TabListener(
         if (tab === tabs().current) model.offerFile(offer)
     }
 
+    override fun onFullScreen(full: FullScreen?) {
+        if (tab === tabs().current || full == null) model.player.full = full else full.leave()
+    }
+
     override fun onPicture(picture: PagePicture) {
         if (tab !== tabs().current) return
         model.closePopup()
@@ -659,7 +667,10 @@ private class TabListener(
     }
 
     override fun onPageCrashed() {
-        if (tab === tabs().current) model.closePopup()
+        if (tab === tabs().current) {
+            model.closePopup()
+            model.player.full = null
+        }
         tabs().crashed(tab)
     }
 }
