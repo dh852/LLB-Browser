@@ -66,31 +66,38 @@ final class Walk: XCTestCase {
     }
 
     func test1Words() {
-        sleep(3)
+        sleep(2)
         shot("start")
         press("Начать читать", wait: 30)
         shot("home")
-        open("en.wikipedia.org/wiki/Cat")
-        sleep(12)
-        shot("page")
+        site()
+        sleep(20)
         press("Переводить слова по нажатию")
-        tap(0.4, 0.6)
-        sleep(4)
-        shot("word")
-        sleep(25)
-        shot("word-later")
-        tap(0.5, 0.2)
-        press("Меню")
-        shot("menu")
+        for (x, name) in [(0.36, "fisherman"), (0.62, "looked")] {
+            tap(x, 0.283)
+            sleep(3)
+            shot(name)
+            tap(0.9, 0.2)
+        }
+        press("Переводить слова по нажатию")
+        open("https://en.wikipedia.org/wiki/Cat")
+        sleep(10)
+        shot("wikipedia")
     }
 
     func test2Page() {
         begin()
         site()
-        shot("site")
         menu("Перевести страницу")
-        sleep(25)
+        sleep(5)
+        shot("translating")
+        sleep(12)
         shot("translated")
+    }
+
+    func test2Reading() {
+        begin()
+        site()
         menu("Читать вслух")
         sleep(6)
         shot("aloud")
@@ -102,19 +109,15 @@ final class Walk: XCTestCase {
         press("Get the book")
         sleep(2)
         shot("save")
-        press("Скачать")
-        sleep(5)
+        press("Скачать", wait: 3)
+        sleep(4)
         shot("saved")
         menu("Загрузки")
+        press("Загрузки устройства", wait: 3)
         shot("downloads")
-        press("story")
-        sleep(4)
-        shot("book-question")
-        press("Открыть", wait: 3)
+        press("story", wait: 3)
         sleep(4)
         shot("book")
-        menu("Мои книги")
-        shot("books")
     }
 
     func test4Player() {
