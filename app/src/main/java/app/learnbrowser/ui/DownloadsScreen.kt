@@ -292,9 +292,8 @@ private fun EntryActions(files: FilesModel, what: List<Entry>, onClose: () -> Un
     val isOwn = what.all { it.isOwn }
     if (isOwn) {
         Item(R.string.move, onClose) { onAsk(Ask.Move(what)) }
-        if (what.any { it.folder != Folder.MAIN }) Item(R.string.move_to_main, onClose) { files.move(what, Folder.MAIN) }
-        if (what.any { it.folder.area != Area.DEVICE }) Item(R.string.move_to_device, onClose) { withDevice { files.move(what, Folder.DEVICE) } }
-        if (what.any { it.folder.area != Area.PRIVATE }) Item(R.string.move_to_private, onClose) { files.move(what, Folder.PRIVATE) }
+        // The tree of folders shows the common folder only once it may be used.
+        if (files.deviceNeedsPermission && what.any { it.folder.area != Area.DEVICE }) Item(R.string.move_to_device, onClose) { withDevice { files.move(what, Folder.DEVICE) } }
         what.singleOrNull()?.takeIf { it.folder.area != Area.DEVICE }?.let { Item(R.string.rename, onClose) { onAsk(Ask.Rename(it)) } }
     }
     if (what.none { it.isFolder }) Item(R.string.share, onClose) { files.share(what) }

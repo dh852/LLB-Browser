@@ -342,9 +342,7 @@
     <string name="choose_all">Выбрать все</string>
     <string name="search_files">Поиск в загрузках</string>
     <string name="move">Переместить</string>
-    <string name="move_to_main">Переместить в загрузки</string>
     <string name="move_to_device">Переместить в загрузки устройства</string>
-    <string name="move_to_private">Переместить в приватные</string>
     <string name="move_to_trash">Переместить в корзину</string>
     <string name="move_here">Переместить сюда</string>
     <string name="restore">Восстановить</string>

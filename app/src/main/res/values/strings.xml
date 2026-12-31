@@ -341,9 +341,7 @@
     <string name="choose_all">Select all</string>
     <string name="search_files">Search downloads</string>
     <string name="move">Move</string>
-    <string name="move_to_main">Move to downloads</string>
     <string name="move_to_device">Move to device downloads</string>
-    <string name="move_to_private">Move to private</string>
     <string name="move_to_trash">Move to trash</string>
     <string name="move_here">Move here</string>
     <string name="restore">Restore</string>
