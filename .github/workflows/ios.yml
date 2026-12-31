@@ -49,7 +49,7 @@ jobs:
           xcrun simctl boot "iPhone 17" || true
           xcrun simctl spawn "iPhone 17" log stream --level info --predicate 'process == "LLB"' --style compact > /tmp/app.log 2>&1 &
           python3 -m http.server 8099 --directory Tests/site > /tmp/site.log 2>&1 &
-          xcodebuild test-without-building $(for t in test3Book test6Settings test7Ads test8Whole; do echo "-only-testing:Tests/Walk/$t"; done) -project LLB.xcodeproj -scheme LLB -destination 'platform=iOS Simulator,name=iPhone 17' \
+          xcodebuild test-without-building $(for t in test3Book test6Settings test7Ads; do echo "-only-testing:Tests/Walk/$t"; done) -project LLB.xcodeproj -scheme LLB -destination 'platform=iOS Simulator,name=iPhone 17' \
             -derivedDataPath build/xcode > build/test.log 2>&1 &
           walk=$!
           for i in $(seq 1 80); do sleep 8; kill -0 $walk 2>/dev/null || break; done

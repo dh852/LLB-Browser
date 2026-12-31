@@ -77,6 +77,9 @@ def strings(folder):
 
 
 (en, en_plurals), (ru, ru_plurals) = strings("values"), strings("values-ru")
+# What an iPhone does in its own way.
+en |= {"voice_nowhere": "Needs the computer with the AI", "warn_of_danger_note": "Safari's check of dangerous sites"}
+ru |= {"voice_nowhere": "Нужен компьютер с ИИ", "warn_of_danger_note": "Та же проверка, что в Safari"}
 names = list(en)
 drawables = sorted(f[:-4] for f in os.listdir(os.path.join(android, "res", "drawable")) if f.endswith(".xml"))
 raws = sorted(f.rsplit(".", 1)[0] for f in os.listdir(os.path.join(android, "res", "raw")))

@@ -121,6 +121,8 @@ PATCHES = {
         (r"re:(?s)                val app = Uri\.parse\(\"package.*?\n                \}\n", ""),
     ],
     "ui/SettingsScreens": [
+        # An iPhone keeps the cookies of other sites away by itself.
+        ("    Option(R.string.foreign_cookies, R.string.foreign_cookies_note, foreignCookies, onForeignCookies)\n", ""),
         ("    val activity = LocalActivity.current\n", ""),
         (r"re: *if \(Build\.VERSION\.SDK_INT < 33\).*\n", ""),
         ('context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()', "app.learnbrowser.versionOfApp()"),

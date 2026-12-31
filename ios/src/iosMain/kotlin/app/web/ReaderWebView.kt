@@ -186,7 +186,7 @@ class ReaderWebView(
         while (true) {
             if (isWatched) {
                 val now = Triple(url, title, view.canGoBack to view.canGoForward)
-                if (now != last) {
+                if (now != last && !isAsking) {
                     last = now
                     if (awaited == null) url?.let(::arrived)
                     notifyChanged()
@@ -209,6 +209,8 @@ class ReaderWebView(
 
     /** The page being opened, until its first content arrives. */
     private var awaited: String? = null
+    /** The address is already the next one, which can still turn out to be a file. */
+    private var isAsking = false
 
     /** The address without "www." that did not answer, while the one with "www." is tried. */
     private var switchedFrom: String? = null
@@ -801,10 +803,13 @@ class ReaderWebView(
         }
 
         @ObjCSignatureOverride
-        override fun webView(webView: WKWebView, didStartProvisionalNavigation: WKNavigation?) = notifyChanged()
+        override fun webView(webView: WKWebView, didStartProvisionalNavigation: WKNavigation?) {
+            isAsking = true
+        }
 
         @ObjCSignatureOverride
         override fun webView(webView: WKWebView, didCommitNavigation: WKNavigation?) {
+            isAsking = false
             askFull(false)
             url?.let(::arrived)
             notifyChanged()
@@ -829,7 +834,10 @@ class ReaderWebView(
         }
 
         @ObjCSignatureOverride
-        override fun webView(webView: WKWebView, didFailProvisionalNavigation: WKNavigation?, withError: NSError) = broken(withError)
+        override fun webView(webView: WKWebView, didFailProvisionalNavigation: WKNavigation?, withError: NSError) {
+            isAsking = false
+            broken(withError)
+        }
 
         @ObjCSignatureOverride
         override fun webView(webView: WKWebView, didFailNavigation: WKNavigation?, withError: NSError) = Unit

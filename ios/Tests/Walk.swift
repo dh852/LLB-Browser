@@ -124,7 +124,6 @@ final class Walk: XCTestCase {
         sleep(4)
         shot("saved")
         menu("Загрузки")
-        press("Загрузки устройства", wait: 3)
         shot("downloads")
         press("story", wait: 3)
         sleep(4)
@@ -137,6 +136,12 @@ final class Walk: XCTestCase {
         app.swipeUp()
         sleep(1)
         shot("book-below")
+        press("Переводить слова по нажатию")
+        tap(0.5, 0.5)
+        sleep(4)
+        shot("book-word")
+        press("Главный экран", wait: 2)
+        shot("home-again")
     }
 
     func test4Player() {
