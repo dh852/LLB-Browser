@@ -197,6 +197,8 @@ test('a tap on a word stops the video, and it goes on when the word is understoo
   await start(page);
   await page.evaluate(() => { document.querySelector('video').currentTime = 5; });
   await until(async () => (await line(page, 'first')) === 'The person you want to become.');
+  // The lines move aside when the buttons appear.
+  await pause(300);
   const [x, y] = await inside(page, (root) => { const box = [...root.querySelectorAll('.first span')].find((item) => item.textContent === 'become').getBoundingClientRect(); return [box.left + box.width / 2, box.top + box.height / 2]; });
   await page.touchscreen.tap(x, y);
   const word = await until(() => sent.find((message) => message.type === 'word'));
@@ -268,11 +270,11 @@ const fillBySite = async (page, what = 'box') => {
   await page.evaluate((id) => {
     const start = document.createElement('button');
     start.id = 'fill';
-    start.style.cssText = 'position:fixed;left:0;top:500px;width:100px;height:60px';
+    start.style.cssText = 'position:fixed;left:0;top:640px;width:100px;height:60px';
     start.onclick = () => document.getElementById(id).requestFullscreen();
     document.body.append(start);
   }, what);
-  await page.touchscreen.tap(50, 530);
+  await page.touchscreen.tap(50, 670);
   await until(() => page.evaluate(() => !!document.fullscreenElement));
 };
 
@@ -284,6 +286,8 @@ test("the site's own full screen gets this player too, and a word can be tapped 
   await until(() => page.evaluate(`${isOnTop(200, 350)} && ${isOnTop(200, 60)} && ${isOnTop(200, 680)}`));
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/site-full.png` });
   await until(async () => (await line(page, 'first')) === 'The person you want to become.');
+  // The lines move aside when the buttons appear.
+  await pause(300);
   const [x, y] = await inside(page, (root) => { const box = [...root.querySelectorAll('.first span')].find((item) => item.textContent === 'become').getBoundingClientRect(); return [box.left + box.width / 2, box.top + box.height / 2]; });
   await page.touchscreen.tap(x, y);
   const word = await until(() => sent.find((message) => message.type === 'word'));
@@ -365,6 +369,63 @@ test('a file from the phone fills the screen at once and is left with the cross'
   assert.deepEqual(await page.evaluate(`(() => { const b = (${host})().getBoundingClientRect(); return [b.width, b.height]; })()`), [400, 700]);
   await press(page, 'close');
   await until(() => sent.some((message) => message.type === 'leave'));
+});
+
+/** A small copy of YouTube's page; the address decides that it is YouTube. */
+async function openYouTube(address, style) {
+  const { page, sent } = await open(VIDEO());
+  await page.setRequestInterception(true);
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.hostname !== 'm.youtube.com') return request.continue();
+    if (url.pathname.startsWith('/media/')) return request.respond({ contentType: 'video/webm', body: fs.readFileSync(path.join(__dirname, url.pathname)) });
+    return request.respond({ contentType: 'text/html', body: `<!doctype html><meta name=viewport content="width=device-width"><title>Clip</title><style>body{margin:0;background:#000}</style>
+      <div id=box style="position:relative;width:400px"><div id=movie_player class=html5-video-player><video src="/media/video.webm" style="${style};display:block;object-fit:cover"></video></div>
+      <div id=own style="position:absolute;inset:0;z-index:50"></div></div>
+      <script>window.id = 'one'; document.getElementById('movie_player').getPlayerResponse = () => ({ videoDetails: { videoId: window.id } });</script>` });
+  });
+  await page.goto(`https://m.youtube.com${address}`);
+  return { page, sent };
+}
+
+test('an upright video on YouTube gets the player, on the page and on the whole screen, the row of short clips does not', async () => {
+  const { page } = await openYouTube('/watch?v=one', 'width:400px;height:600px');
+  await start(page);
+  await until(() => page.evaluate(isOnTop(200, 200)));
+  await fillBySite(page);
+  await until(() => page.evaluate(`${isOnTop(200, 60)} && ${isOnTop(200, 680)}`));
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/upright.png` });
+  await page.evaluate(() => document.exitFullscreen());
+  // The site goes on to the clips without loading a new page.
+  await page.evaluate(() => history.pushState(null, '', '/shorts/two'));
+  await until(async () => (await inside(page, () => true)) === null);
+  await pause(1500);
+  assert.equal(await inside(page, () => true), null);
+  await page.evaluate(() => history.pushState(null, '', '/watch?v=three'));
+  await until(() => inside(page, () => true));
+});
+
+test("after the cross the next video in the same place gets the player again", async () => {
+  const { page } = await openYouTube('/watch?v=one', 'width:400px;height:225px');
+  await start(page);
+  await press(page, 'site_player');
+  await until(async () => (await inside(page, () => true)) === null);
+  await pause(1500);
+  assert.equal(await inside(page, () => true), null);
+  await page.evaluate(() => { window.id = 'two'; });
+  await until(() => inside(page, () => true));
+});
+
+test('a video that grows while it plays gets the player, also an upright one on the whole screen of another site', async () => {
+  const { page } = await open('<div id=box><video id=v src="/media/video.webm" style="width:150px;height:80px"></video></div>');
+  await page.evaluate(() => document.querySelector('video').play());
+  await pause(900);
+  assert.equal(await inside(page, () => true), null);
+  await page.evaluate(() => { document.getElementById('v').style.cssText = 'width:400px;height:640px'; });
+  await pause(1200);
+  assert.equal(await inside(page, () => true), null);
+  await fillBySite(page);
+  await until(() => inside(page, () => true));
 });
 
 test("YouTube's captions are read with the mark of its own player", async () => {

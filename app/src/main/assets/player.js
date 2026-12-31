@@ -141,6 +141,8 @@
       try { return (player && player.getPlayerResponse && player.getPlayerResponse()) || window.ytInitialPlayerResponse; } catch (e) { return null; }
     },
     id() { return this.isHere ? ((this.answer() || {}).videoDetails || {}).videoId : undefined; },
+    /** The endless row of short clips. Usual videos can stand upright as well. */
+    isRow() { return this.isHere && location.pathname.startsWith('/shorts'); },
     shows: () => !!document.querySelector('.html5-video-player.ad-showing, .html5-video-player.ad-interrupting'),
     /** Its own captions would say the same beside ours. */
     hideLines(isOn) {
@@ -310,8 +312,9 @@
 
   const players = new Map();
   const fill = Element.prototype.requestFullscreen;
-  /** Where the reader wants the site's own player. */
-  const refused = new WeakSet();
+  /** Where the reader wants the site's own player: for this video, not for the next one that the site shows in the same place. */
+  const refused = new WeakMap();
+  const keyOf = (media) => youtube.id() || media.currentSrc;
   const HOPS = 10;
 
   class Player {
@@ -353,7 +356,7 @@
       this.title = make('div', 'title');
       this.linesButton = button('lines', 'subtitles', () => this.openLines());
       this.speedButton = button('1x', 'speed', () => this.openSpeed());
-      this.refuse = button('close', this.isSound || setup.fills ? 'close' : 'site_player', () => { if (setup.fills) { this.media.pause(); send('leave'); return; } refused.add(this.media); this.remove(); });
+      this.refuse = button('close', this.isSound || setup.fills ? 'close' : 'site_player', () => { if (setup.fills) { this.media.pause(); send('leave'); return; } refused.set(this.media, keyOf(this.media)); this.remove(); });
       this.top = make('div', 'top', this.title, this.linesButton, this.speedButton, this.refuse);
       this.playButton = button('play', 'play', () => this.toggle(), 'play');
       this.middle = make('div', 'middle', button('back', 'back', () => this.hop(-HOPS)), this.playButton, button('forward', 'forward', () => this.hop(HOPS)));
@@ -666,7 +669,7 @@
 
     tick() {
       const { media } = this;
-      if (!media.isConnected && !this.isSound) return this.remove();
+      if ((!media.isConnected && !this.isSound) || youtube.isRow()) return this.remove();
       this.count = (this.count || 0) + 1;
       if (youtube.isHere && this.count % 10 === 0 && this.video !== youtube.id()) this.renew();
       // The button that skips an advertisement belongs to the site.
@@ -961,6 +964,12 @@
   // ---- Which videos and sounds get it.
 
   /** Moving decorations and silent previews in lists are not something that is being watched. */
+  function isInFull(media) {
+    const element = document.fullscreenElement;
+    let node = media;
+    while (node && node !== element) node = node.parentNode || node.host;
+    return !!element && !!node;
+  }
   function isWatched(media) {
     if (media.paused || media.ended) return false;
     if (setup && setup.fills) return true;
@@ -968,11 +977,12 @@
     const box = media.getBoundingClientRect();
     if (box.width < 200 || box.height < 110) return false;
     // Endless rows of short clips are swiped, and the buttons beside the clip are on top of it.
-    if (box.height > box.width && box.height > innerHeight * 0.75) return false;
+    if (youtube.isRow()) return false;
+    if (!youtube.isHere && box.height > box.width && box.height > innerHeight * 0.75 && !isInFull(media)) return false;
     return !media.muted || (!media.loop && !!navigator.userActivation && navigator.userActivation.isActive);
   }
   async function look(media) {
-    if (players.has(media) || refused.has(media)) return;
+    if (players.has(media) || refused.get(media) === keyOf(media)) return;
     // The page of the app itself is known only from the answer.
     if (!setup && isOwnPage) await getSetup();
     if (!isWatched(media)) return;
@@ -986,6 +996,14 @@
   if (isOwnPage) document.addEventListener('error', () => send('broken'), true);
   const NAMES = ['playing', 'volumechange', 'loadedmetadata'];
   for (const name of NAMES) document.addEventListener(name, (event) => { if (event.target instanceof HTMLMediaElement) look(event.target); }, true);
+
+  // A video can become one to watch while it plays: it grows, fills the screen or gives place to the next one.
+  let lookedAt = 0;
+  document.addEventListener('timeupdate', ({ target }) => {
+    if (!(target instanceof HTMLVideoElement) || target.muted || (setup && !setup.isOn) || Date.now() - lookedAt < 700) return;
+    lookedAt = Date.now();
+    look(target);
+  }, true);
 
   // Sounds are often played without being put on the page, where their events are not heard.
   const known = new WeakSet();
