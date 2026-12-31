@@ -184,10 +184,12 @@ internal class BookShelf(private val books: BookPages) : NSObject(), WKURLScheme
         val address = startURLSchemeTask.request.URL ?: return
         val number = startURLSchemeTask.hashCode()
         going += number
+        android.util.Log.i("Book", "asked")
         scope.launch {
             val answer = withContext(Dispatchers.IO) { books.respond(Uri.parse(address.absoluteString.orEmpty())) }
             // The system does not forgive an answer to what it does not wait for any more.
             going -= number
+            android.util.Log.i("Book", "answered ${answer.status}")
             if (stopped.remove(number)) return@launch
             val head = answer.headers + mapOf(
                 "Content-Type" to answer.type + if (answer.encoding != null) "; charset=${answer.encoding}" else "", "Content-Length" to answer.data.size.toString(),

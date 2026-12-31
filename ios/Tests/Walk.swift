@@ -114,7 +114,7 @@ final class Walk: XCTestCase {
         shot("aloud")
     }
 
-    func test3Book() {
+    func test9Book() {
         begin()
         site()
         press("Get the book")
@@ -127,9 +127,6 @@ final class Walk: XCTestCase {
         shot("downloads")
         press("story", wait: 3)
         sleep(4)
-        shot("book-question")
-        press("Открыть", wait: 3)
-        sleep(4)
         shot("book")
         tap(0.5, 0.5)
         shot("book-tap")
@@ -140,8 +137,14 @@ final class Walk: XCTestCase {
         tap(0.5, 0.5)
         sleep(4)
         shot("book-word")
-        press("Главный экран", wait: 2)
-        shot("home-again")
+        press("Переводить слова по нажатию")
+        menu("Мои книги")
+        shot("books")
+        press("The Harbour", wait: 3)
+        sleep(3)
+        shot("book-again")
+        press("Вкладки")
+        shot("tabs")
     }
 
     func test4Player() {

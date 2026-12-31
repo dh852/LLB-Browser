@@ -210,7 +210,7 @@ class ReaderWebView(
     /** The page being opened, until its first content arrives. */
     private var awaited: String? = null
     /** The address is already the next one, which can still turn out to be a file. */
-    private var isAsking = false
+    private val isAsking get() = view.loading && view.backForwardList.currentItem?.URL?.absoluteString != url
 
     /** The address without "www." that did not answer, while the one with "www." is tried. */
     private var switchedFrom: String? = null
@@ -393,10 +393,13 @@ class ReaderWebView(
     private fun load(url: String) {
         val address = NSURL.URLWithString(url) ?: NSURL.URLWithString(url.replace(" ", "%20").encodedLetters()) ?: return failed(url, LoadProblem.Kind.OTHER)
         prepareAds(url)
+        say("wanted")
         view.loadRequest(NSURLRequest(address))
     }
 
     private fun String.encodedLetters() = map { if (it.code < 128) it.toString() else Uri.encode(it.toString()) }.joinToString("")
+
+    private fun say(what: String) = android.util.Log.i("Page", "$what ${if (BookPages.isBook(url)) "book" else "site"}")
 
     private fun prepareAds(page: String) = AdRules.applyTo(view.configuration.userContentController, !BookPages.isBook(page) && ads?.hides(page) == true)
 
@@ -804,12 +807,12 @@ class ReaderWebView(
 
         @ObjCSignatureOverride
         override fun webView(webView: WKWebView, didStartProvisionalNavigation: WKNavigation?) {
-            isAsking = true
+            say("asked")
         }
 
         @ObjCSignatureOverride
         override fun webView(webView: WKWebView, didCommitNavigation: WKNavigation?) {
-            isAsking = false
+            say("arrived")
             askFull(false)
             url?.let(::arrived)
             notifyChanged()
@@ -834,10 +837,7 @@ class ReaderWebView(
         }
 
         @ObjCSignatureOverride
-        override fun webView(webView: WKWebView, didFailProvisionalNavigation: WKNavigation?, withError: NSError) {
-            isAsking = false
-            broken(withError)
-        }
+        override fun webView(webView: WKWebView, didFailProvisionalNavigation: WKNavigation?, withError: NSError) = broken(withError)
 
         @ObjCSignatureOverride
         override fun webView(webView: WKWebView, didFailNavigation: WKNavigation?, withError: NSError) = Unit
