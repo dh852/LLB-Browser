@@ -55,7 +55,7 @@ final class Walk: XCTestCase {
     }
 
     private func site(_ page: String = "") {
-        open("localhost:8099/" + page)
+        open("http://localhost:8099/" + page)
         sleep(5)
     }
 
@@ -134,6 +134,13 @@ final class Walk: XCTestCase {
         site()
         press("Вкладки")
         shot("tabs")
+        tap(0.59, 0.11)
+        shot("private")
+        tap(0.88, 0.91)
+        shot("private-home")
+        open("http://localhost:8099/")
+        sleep(5)
+        shot("private-page")
         menu("История")
         shot("history")
     }
@@ -142,9 +149,8 @@ final class Walk: XCTestCase {
         begin()
         menu("Настройки")
         shot("settings")
-        for name in ["Голоса", "Приватность", "Объяснения от ИИ"] {
+        for name in ["Голоса", "Приватность", "ИИ на компьютере", "Плеер"] {
             if press(name) {
-                sleep(1)
                 shot(name)
                 app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
                     .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)))

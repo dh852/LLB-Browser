@@ -87,14 +87,17 @@ final class PhoneHost: Host {
         guard let translator = translator(from, to) else { return done(nil) }
         load(translator) { isReady in
             guard isReady else { return done(nil) }
-            translator.translate(text) { result, _ in done(result) }
+            translator.translate(text) { result, problem in
+                if let problem { NSLog("Translator: %@", String(describing: problem)) }
+                done(result)
+            }
         }
     }
 
     private func load(_ translator: MLKitTranslate.Translator, done: @escaping (Bool) -> Void) {
         let conditions = ModelDownloadConditions(allowsCellularAccess: true, allowsBackgroundDownloading: true)
         translator.downloadModelIfNeeded(with: conditions) { problem in
-            if let problem { print("Translator:", problem) }
+            if let problem { NSLog("Translator: %@", String(describing: problem)) }
             done(problem == nil)
         }
     }

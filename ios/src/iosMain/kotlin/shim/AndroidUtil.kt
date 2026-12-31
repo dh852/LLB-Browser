@@ -3,9 +3,10 @@ package android.util
 import kotlin.io.encoding.Base64 as Coder
 
 object Log {
-    fun w(tag: String, problem: Throwable) = println("$tag: $problem")
-    fun w(tag: String, text: String) = println("$tag: $text")
-    fun i(tag: String, text: String) = println("$tag: $text")
+    fun w(tag: String, problem: Throwable) = say("$tag: $problem")
+    fun w(tag: String, text: String) = say("$tag: $text")
+    fun i(tag: String, text: String) = say("$tag: $text")
+    private fun say(text: String) = platform.Foundation.NSLog("LLBLog " + text.replace("%", "%%"))
 }
 
 object Base64 {

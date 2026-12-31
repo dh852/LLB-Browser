@@ -42,7 +42,7 @@ jobs:
         run: |
           cd ios
           xcodebuild build-for-testing -project LLB.xcodeproj -scheme LLB -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 17' \
-            -derivedDataPath build/xcode CODE_SIGNING_ALLOWED=NO > build/xcode.log 2>&1 || { grep -A30 "Undefined symbols" build/xcode.log | cut -c1-300; grep -E "error: |ld: " build/xcode.log | cut -c1-500 | head -60; tail -12 build/xcode.log; exit 1; }
+            -derivedDataPath build/xcode CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO > build/xcode.log 2>&1 || { grep -A30 "Undefined symbols" build/xcode.log | cut -c1-300; grep -E "error: |ld: " build/xcode.log | cut -c1-500 | head -60; tail -12 build/xcode.log; exit 1; }
       - name: Walk through the app
         run: |
           cd ios
@@ -50,11 +50,10 @@ jobs:
           xcodebuild test-without-building -project LLB.xcodeproj -scheme LLB -destination 'platform=iOS Simulator,name=iPhone 17' \
             -derivedDataPath build/xcode > build/test.log 2>&1 &
           walk=$!
-          for i in $(seq 1 60); do sleep 8; kill -0 $walk 2>/dev/null || break; done
+          for i in $(seq 1 80); do sleep 8; kill -0 $walk 2>/dev/null || break; done
           kill $walk 2>/dev/null || true
-          grep -E "^\s*t = " build/test.log | tail -60 | cut -c1-200
           echo "=== WALK"
-          grep -vE "^\s*t = " build/test.log | tail -400 | cut -c1-300
+          grep -v "t = " build/test.log | tail -400 | cut -c1-300
           ls /tmp/shots
       - name: Pictures
         if: always()
@@ -65,7 +64,7 @@ jobs:
       - name: What the app said
         if: always()
         run: |
-          xcrun simctl spawn booted log show --last 15m --predicate 'process == "LLB"' --style compact 2>/dev/null | grep -iE "fatal|exception|uncaught|kotlin|error" | head -60 | cut -c1-400 || true
+          xcrun simctl spawn booted log show --last 25m --predicate 'process == "LLB"' --style compact 2>/dev/null | grep -E "Translator:|AdRules|MLKit|MLK|atal|xception|LLBLog" | head -80 | cut -c1-600 || true
           for f in ~/Library/Logs/DiagnosticReports/LLB*; do [ -f "$f" ] && head -c 6000 "$f"; done || true
       - uses: actions/upload-artifact@v4
         if: always()
@@ -73,6 +72,7 @@ jobs:
           name: shots
           path: /tmp/shots
   phone:
+    if: contains(github.event.head_commit.message, '[phone]') || contains(github.event.head_commit.message, '[publish]')
     runs-on: macos-26
     timeout-minutes: 60
     permissions:
