@@ -1,0 +1,19 @@
+name: iOS
+on:
+  push:
+    branches: [claude/project-thread-0n9f35]
+    paths: [".github/workflows/ios.yml", "ios/**"]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Look around
+        run: |
+          sw_vers; uname -m; xcodebuild -version; ls /Applications | grep -i xcode
+          xcrun simctl list devices available | head -40
+          java -version 2>&1; which gradle xcodegen swift
+          echo "::notice title=probe::$(xcodebuild -version | tr '\n' ' ') $(java -version 2>&1 | head -1)"
