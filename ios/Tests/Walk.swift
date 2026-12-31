@@ -47,7 +47,24 @@ final class Walk: XCTestCase {
         app.typeText(address + "\n")
     }
 
-    func testWalk() {
+    /// The first start asks for the languages.
+    private func begin() {
+        sleep(2)
+        if find("Начать читать").waitForExistence(timeout: 5) { press("Начать читать") }
+    }
+
+    private func site(_ page: String = "") {
+        open("localhost:8099/" + page)
+        sleep(5)
+    }
+
+    private func menu(_ item: String) {
+        press("Меню")
+        press(item)
+        sleep(1)
+    }
+
+    func test1Words() {
         sleep(3)
         shot("start")
         press("Начать читать", wait: 30)
@@ -64,9 +81,78 @@ final class Walk: XCTestCase {
         tap(0.5, 0.2)
         press("Меню")
         shot("menu")
-        press("Настройки")
-        sleep(1)
-        shot("settings")
         print(app.debugDescription)
+    }
+
+    func test2Page() {
+        begin()
+        site()
+        shot("site")
+        menu("Перевести страницу")
+        sleep(25)
+        shot("translated")
+        menu("Читать вслух")
+        sleep(6)
+        shot("aloud")
+        print(app.debugDescription)
+    }
+
+    func test3Book() {
+        begin()
+        site()
+        press("Get the book")
+        sleep(2)
+        shot("save")
+        press("Скачать")
+        sleep(5)
+        shot("saved")
+        menu("Загрузки")
+        shot("downloads")
+        press("story")
+        sleep(4)
+        shot("book-question")
+        press("Открыть", wait: 3)
+        sleep(4)
+        shot("book")
+        menu("Мои книги")
+        shot("books")
+    }
+
+    func test4Player() {
+        begin()
+        site("player.html")
+        shot("video")
+        tap(0.5, 0.35)
+        sleep(3)
+        shot("playing")
+        tap(0.5, 0.35)
+        sleep(1)
+        shot("player-buttons")
+        print(app.debugDescription)
+    }
+
+    func test5Tabs() {
+        begin()
+        site()
+        press("Вкладки")
+        shot("tabs")
+        menu("История")
+        shot("history")
+    }
+
+    func test6Settings() {
+        begin()
+        menu("Настройки")
+        shot("settings")
+        for name in ["Голоса", "Приватность", "Реклама", "Объяснения от ИИ"] {
+            if press(name) {
+                sleep(1)
+                shot(name)
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+                    .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)))
+                sleep(1)
+            }
+        }
+        shot("after-back")
     }
 }

@@ -36,6 +36,7 @@ jobs:
       - name: Walk through the app
         run: |
           cd ios
+          python3 -m http.server 8099 --directory Tests/site > /tmp/site.log 2>&1 &
           xcodebuild test-without-building -project LLB.xcodeproj -scheme LLB -destination 'platform=iOS Simulator,name=iPhone 17' \
             -derivedDataPath build/xcode > build/test.log 2>&1 || true
           grep -vE "^\s*t = " build/test.log | tail -150 | cut -c1-300

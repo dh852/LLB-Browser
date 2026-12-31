@@ -60,7 +60,7 @@ targets:
   Tests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [Tests]
+    sources: [Tests/Walk.swift]
     dependencies: [{ target: LLB }]
     settings:
       base:
