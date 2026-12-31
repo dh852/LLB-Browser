@@ -21,7 +21,17 @@ jobs:
             ~/.gradle/caches
           key: ios-sim2-${{ hashFiles('ios/build.gradle.kts') }}
       - run: brew install xcodegen
-      - run: ios/pack.sh IosSimulatorArm64 Debug
+      - uses: actions/cache/restore@v4
+        id: ready
+        with:
+          path: ios/build/bin
+          key: ios-sim-bin-${{ hashFiles('ios/src/**', 'ios/*.py', 'ios/build.gradle.kts', 'app/src/main/java/**', 'app/src/main/res/values*/**') }}
+      - run: READY=${{ steps.ready.outputs.cache-hit }} ios/pack.sh IosSimulatorArm64 Debug
+      - uses: actions/cache/save@v4
+        if: steps.ready.outputs.cache-hit != 'true'
+        with:
+          path: ios/build/bin
+          key: ios-sim-bin-${{ hashFiles('ios/src/**', 'ios/*.py', 'ios/build.gradle.kts', 'app/src/main/java/**', 'app/src/main/res/values*/**') }}
       - uses: actions/cache/save@v4
         with:
           path: |
@@ -63,7 +73,17 @@ jobs:
             ~/.gradle/caches
           key: ios-phone2-${{ hashFiles('ios/build.gradle.kts') }}
       - run: brew install xcodegen
-      - run: ios/pack.sh IosArm64 Release
+      - uses: actions/cache/restore@v4
+        id: ready
+        with:
+          path: ios/build/bin
+          key: ios-phone-bin-${{ hashFiles('ios/src/**', 'ios/*.py', 'ios/build.gradle.kts', 'app/src/main/java/**', 'app/src/main/res/values*/**') }}
+      - run: READY=${{ steps.ready.outputs.cache-hit }} ios/pack.sh IosArm64 Release
+      - uses: actions/cache/save@v4
+        if: steps.ready.outputs.cache-hit != 'true'
+        with:
+          path: ios/build/bin
+          key: ios-phone-bin-${{ hashFiles('ios/src/**', 'ios/*.py', 'ios/build.gradle.kts', 'app/src/main/java/**', 'app/src/main/res/values*/**') }}
       - uses: actions/cache/save@v4
         with:
           path: |

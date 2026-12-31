@@ -4,9 +4,10 @@ set -euo pipefail
 cd "$(dirname "$0")"
 target=$1 kind=$2
 gradle=${GRADLE:-gradle}
-$gradle --no-daemon "link${kind}Framework$target"
 folder=$(echo "${target:0:1}" | tr 'A-Z' 'a-z')${target:1}
 low=$(echo "$kind" | tr 'A-Z' 'a-z')
+# With READY=true the shared part has come from an earlier build of the same code.
+[ "${READY:-}" = true ] || $gradle --no-daemon "link${kind}Framework$target"
 rm -rf build/Shared.xcframework build/assets
 xcodebuild -create-xcframework -framework "build/bin/$folder/${low}Framework/Shared.framework" -output build/Shared.xcframework
 mkdir -p build/bundles

@@ -24,6 +24,12 @@ targets:
     dependencies:
       - { framework: build/Shared.xcframework, embed: true }
       - { package: MLKit, product: MLKitTranslate }
+      # The translator's library uses these without saying so.
+      - { sdk: Accelerate.framework }
+      - { sdk: CoreMedia.framework }
+      - { sdk: CoreVideo.framework }
+      - { sdk: Metal.framework }
+      - { sdk: OpenGLES.framework }
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.learnbrowser
