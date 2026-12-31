@@ -5,15 +5,42 @@ on:
     paths: [".github/workflows/ios.yml", "ios/**"]
 permissions:
   contents: read
+concurrency:
+  group: ios
+  cancel-in-progress: true
 jobs:
-  build:
+  simulator:
     runs-on: macos-26
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - name: Look around
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.konan
+            ~/.gradle/caches
+          key: ios-sim-${{ hashFiles('ios/build.gradle.kts') }}
+      - run: brew install xcodegen
+      - run: ios/pack.sh IosSimulatorArm64 Debug
+      - name: Build
         run: |
-          sw_vers; uname -m; xcodebuild -version; ls /Applications | grep -i xcode
-          xcrun simctl list devices available | head -40
-          java -version 2>&1; which gradle xcodegen swift
-          echo "::notice title=probe::$(xcodebuild -version | tr '\n' ' ') $(java -version 2>&1 | head -1)"
+          cd ios
+          xcodebuild build-for-testing -project LLB.xcodeproj -scheme LLB -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 17' \
+            -derivedDataPath build/xcode CODE_SIGNING_ALLOWED=NO > build/xcode.log 2>&1 || { grep -E "error|warning: Could not|Undefined|undefined" build/xcode.log | head -60; tail -30 build/xcode.log; exit 1; }
+      - name: Walk through the app
+        run: |
+          cd ios
+          xcodebuild test-without-building -project LLB.xcodeproj -scheme LLB -destination 'platform=iOS Simulator,name=iPhone 17' \
+            -derivedDataPath build/xcode > build/test.log 2>&1 || true
+          grep -vE "^\s*t = " build/test.log | tail -150 | cut -c1-300
+          ls -la /tmp/shots
+      - name: What the app said
+        if: always()
+        run: |
+          xcrun simctl spawn booted log show --last 15m --predicate 'process == "LLB"' --style compact 2>/dev/null | grep -iE "fatal|exception|uncaught|kotlin|error" | head -60 | cut -c1-400 || true
+          for f in ~/Library/Logs/DiagnosticReports/LLB*; do [ -f "$f" ] && head -c 6000 "$f"; done || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: /tmp/shots

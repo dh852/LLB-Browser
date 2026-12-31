@@ -1,0 +1,4 @@
+"NSLocalNetworkUsageDescription" = "To find your computer with the AI in the home network.";
+"NSCameraUsageDescription" = "The camera is for a site that you have allowed to use it.";
+"NSMicrophoneUsageDescription" = "The microphone is for a site that you have allowed to use it.";
+"NSLocationWhenInUseUsageDescription" = "The place is for the site that you have opened.";

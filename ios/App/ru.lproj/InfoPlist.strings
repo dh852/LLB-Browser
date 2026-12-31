@@ -1,0 +1,4 @@
+"NSLocalNetworkUsageDescription" = "Чтобы найти ваш компьютер с ИИ в домашней сети.";
+"NSCameraUsageDescription" = "Камеру просит сайт, которому вы это разрешили.";
+"NSMicrophoneUsageDescription" = "Микрофон просит сайт, которому вы это разрешили.";
+"NSLocationWhenInUseUsageDescription" = "Местоположение просит сайт, который вы открыли.";
