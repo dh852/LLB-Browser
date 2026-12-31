@@ -16,7 +16,7 @@ final class Walk: XCTestCase {
         number += 1
         let folder = URL(fileURLWithPath: "/tmp/shots")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let file = folder.appendingPathComponent(String(format: "%02d-%@.jpg", number, name))
+        let file = folder.appendingPathComponent(String(format: "%@-%02d-%@.jpg", String(self.name.filter(\.isNumber)), number, name))
         try? XCUIScreen.main.screenshot().image.jpegData(compressionQuality: 0.6)?.write(to: file)
     }
 
@@ -28,7 +28,7 @@ final class Walk: XCTestCase {
     private func press(_ text: String, wait: TimeInterval = 8) -> Bool {
         let one = find(text)
         guard one.waitForExistence(timeout: wait) else {
-            print("MISSING \(text)")
+            print("MISSING \(self.name) \(text)")
             shot("missing")
             return false
         }
@@ -43,7 +43,8 @@ final class Walk: XCTestCase {
     }
 
     private func open(_ address: String) {
-        press("Адрес или поиск")
+        // On an open page the field shows its address instead.
+        if find("Адрес или поиск").exists { press("Адрес или поиск") } else { tap(0.45, 0.095) }
         app.typeText(address + "\n")
     }
 
@@ -81,7 +82,6 @@ final class Walk: XCTestCase {
         tap(0.5, 0.2)
         press("Меню")
         shot("menu")
-        print(app.debugDescription)
     }
 
     func test2Page() {
@@ -94,7 +94,6 @@ final class Walk: XCTestCase {
         menu("Читать вслух")
         sleep(6)
         shot("aloud")
-        print(app.debugDescription)
     }
 
     func test3Book() {
@@ -128,7 +127,6 @@ final class Walk: XCTestCase {
         tap(0.5, 0.35)
         sleep(1)
         shot("player-buttons")
-        print(app.debugDescription)
     }
 
     func test5Tabs() {
@@ -144,7 +142,7 @@ final class Walk: XCTestCase {
         begin()
         menu("Настройки")
         shot("settings")
-        for name in ["Голоса", "Приватность", "Реклама", "Объяснения от ИИ"] {
+        for name in ["Голоса", "Приватность", "Объяснения от ИИ"] {
             if press(name) {
                 sleep(1)
                 shot(name)

@@ -5,24 +5,25 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 
 /** An iPhone has no Back button. Its place is taken by a swipe from the left edge, see Main.kt. */
-class BackStep(val run: () -> Unit)
+class BackStep(val isOn: () -> Boolean, val run: () -> Unit)
 
 object BackSteps {
-    val all = mutableStateListOf<BackStep>()
-    fun back(): Boolean = (all.lastOrNull() ?: return false).run { run(); true }
+    val all = mutableListOf<BackStep>()
+    fun back(): Boolean = (all.lastOrNull { it.isOn() } ?: return false).run { run(); true }
 }
 
 @Composable
 fun BackHandler(enabled: Boolean = true, onBack: () -> Unit) {
     val now by rememberUpdatedState(onBack)
-    DisposableEffect(enabled) {
-        val step = BackStep { now() }
-        if (enabled) BackSteps.all += step
+    val isOn by rememberUpdatedState(enabled)
+    // One that is switched on again keeps its place, as on Android.
+    DisposableEffect(Unit) {
+        val step = BackStep({ isOn }) { now() }
+        BackSteps.all += step
         onDispose { BackSteps.all -= step }
     }
 }
