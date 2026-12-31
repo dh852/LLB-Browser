@@ -115,7 +115,7 @@ object PagePlayer {
     internal class Way(private val ear: Ear, private val onFull: (Boolean) -> Unit) : NSObject(), WKScriptMessageHandlerProtocol {
         val secret = "llb" + List(4) { Random.nextInt().toUInt().toString(36) }.joinToString("")
         val script = BRIDGE.replace("SECRET", secret) + asset("player.js")
-            .replace("document.documentElement.requestFullscreen(", "llbFull.request(").replace("document.exitFullscreen()", "llbFull.exit()")
+            .replace("fill.call(document.documentElement, ", "llbFull.request(").replace("document.exitFullscreen()", "llbFull.exit()")
             .replace("document.fullscreenEnabled", "llbFull.isPossible").replace("document.fullscreenElement", "llbFull.element") + "\n})();"
 
         override fun userContentController(userContentController: WKUserContentController, didReceiveScriptMessage: WKScriptMessage) {

@@ -142,6 +142,18 @@
     },
     id() { return this.isHere ? ((this.answer() || {}).videoDetails || {}).videoId : undefined; },
     shows: () => !!document.querySelector('.html5-video-player.ad-showing, .html5-video-player.ad-interrupting'),
+    /** Its own captions would say the same beside ours. */
+    hideLines(isOn) {
+      if (!this.isHere || !!this.sheet === isOn) return;
+      if (isOn) {
+        this.sheet = new CSSStyleSheet();
+        this.sheet.replaceSync('.caption-window, .ytp-caption-window-container { display: none !important; }');
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, this.sheet];
+      } else {
+        document.adoptedStyleSheets = document.adoptedStyleSheets.filter((one) => one !== this.sheet);
+        this.sheet = null;
+      }
+    },
     /** The site's player proves with an own mark that it is the one who asks, so its request is waited for and followed. */
     async mark(id, track) {
       const find = () => seenCaptions.map((address) => new URL(address, location.href)).reverse().find((url) => url.searchParams.get('v') === id && url.searchParams.has('pot'));
@@ -297,6 +309,7 @@
   // ---- The player.
 
   const players = new Map();
+  const fill = Element.prototype.requestFullscreen;
   /** Where the reader wants the site's own player. */
   const refused = new WeakSet();
   const HOPS = 10;
@@ -322,6 +335,7 @@
       this.place();
       this.wake();
       if (setup.speed && setup.speed !== 1) media.playbackRate = setup.speed;
+      this.syncFull();
       this.source = media.currentSrc;
       this.video = youtube.id();
       if (setup.lines > 0) this.startLines();
@@ -392,17 +406,17 @@
       for (const name of ['play', 'pause', 'ended', 'seeking']) this.on(this.media, name, () => { this.wake(); this.tick(); });
       this.on(this.media, 'loadedmetadata', () => this.renew());
       this.on(this.media.textTracks, 'addtrack', () => { if (setup.lines > 0 && !this.first) this.startLines(); });
-      this.on(document, 'fullscreenchange', () => this.fullChanged());
+      this.on(document, 'fullscreenchange', () => this.syncFull());
     }
 
     remove() {
       clearInterval(this.timer);
       (this.undo || []).forEach((undo) => undo());
-      if (this.isFull) {
-        this.wantsFull = false;
-        this.fullChanged();
-        document.exitFullscreen().catch(() => {});
-      }
+      const wasOurs = this.wantsFull;
+      this.wantsFull = false;
+      if (this.isFull && !setup.fills) this.leaveFull();
+      if (wasOurs && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      youtube.hideLines(false);
       this.host.remove();
       if (this.hadControls) this.media.controls = true;
       players.delete(this.media);
@@ -421,8 +435,9 @@
       while (common && !common.contains(top)) common = common.parentElement;
       if (!common || common === document.body || common === document.documentElement) return parent;
       const size = common.getBoundingClientRect();
-      // Something much bigger is the page itself, and what covers the video there is not a part of its player.
-      return size.width * size.height <= box.width * box.height * 2.2 ? common : parent;
+      // Something much bigger is the page itself, and what covers the video there is not a part of its player,
+      // unless the player has been spread over the whole window.
+      return size.width * size.height <= box.width * box.height * 2.2 || getComputedStyle(common).position === 'fixed' ? common : parent;
     }
 
     place() {
@@ -440,6 +455,7 @@
       set('overflow', 'visible');
       if (this.isFull) {
         this.spread();
+        if (this.raised) this.raise();
         set('position', 'fixed');
         set('left', '0px'); set('top', '0px'); set('bottom', 'auto');
         set('width', '100vw'); set('height', '100vh');
@@ -472,8 +488,11 @@
       const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
       if (box.width < 1 || x < 0 || y < 0 || x > innerWidth || y > innerHeight) return;
       const top = this.host.getRootNode().elementFromPoint(x, y);
-      if (top === this.host || !top || (this.lifts = this.lifts || 0) > 5) return;
+      if (top === this.host) { if (Date.now() - this.liftedAt > 3000) this.lifts = 0; return; }
+      // A site that insists on its own order wins in the end.
+      if (!top || (this.lifts = this.lifts || 0) > 5) return;
       this.lifts++;
+      this.liftedAt = Date.now();
       this.host.style.left = '';
       this.host.remove();
       this.place();
@@ -486,7 +505,7 @@
     toggleFull() {
       if (this.isFull) return document.exitFullscreen().catch(() => {});
       this.wantsFull = true;
-      return document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => { this.wantsFull = false; this.fullButton.hidden = true; });
+      return fill.call(document.documentElement, { navigationUI: 'hide' }).catch(() => { this.wantsFull = false; this.fullButton.hidden = true; });
     }
 
     /** Fills the screen with the video where it is: moved to another place it would start anew. */
@@ -500,32 +519,73 @@
       }
     }
 
-    fullChanged() {
-      if (setup.fills) return;
-      const { host, media } = this;
-      const isFull = this.wantsFull && document.fullscreenElement === document.documentElement;
-      if (isFull && !this.isFull) {
-        this.isFull = true;
-        this.oldStyle = media.getAttribute('style');
-        this.spread();
-        for (const element of [media, host]) {
-          element.popover = 'manual';
-          element.showPopover();
-        }
-        this.place();
-      } else if (!isFull && this.isFull) {
-        this.isFull = this.wantsFull = false;
-        for (const element of [host, media]) {
-          element.hidePopover();
-          element.removeAttribute('popover');
-        }
-        if (this.oldStyle === null) media.removeAttribute('style'); else media.setAttribute('style', this.oldStyle);
-        host.style.left = '';
-        this.place();
+    /** The site has filled the screen with its own player, which holds this video. */
+    isSiteFull(element) {
+      const { media } = this;
+      // The browser lets nothing stand over a video that fills the screen by itself.
+      if (element === media) return false;
+      let node = media;
+      while (node && node !== element) node = node.parentNode || node.host;
+      if (!node) return false;
+      const box = media.getBoundingClientRect();
+      // A video that is a small part of what fills the screen stays there.
+      return this.isFull || box.width >= innerWidth * 0.9 || box.height >= innerHeight * 0.9;
+    }
+
+    /** Whoever has filled the screen, the button of the site or ours, the player on it is the same. */
+    syncFull(isAd = false) {
+      if (setup.fills || this.isSound) return;
+      const element = document.fullscreenElement;
+      if (!element) {
+        // How the site wants it to look, to be given back later.
+        if (!this.isFull) this.oldStyle = this.media.getAttribute('style');
+        else this.wantsFull = false;
       }
+      // The button that skips an advertisement is under the player.
+      const isFull = !!element && !isAd && ((!!this.wantsFull && element === document.documentElement) || this.isSiteFull(element));
+      if (isFull && !this.isFull) this.enterFull();
+      else if (!isFull && this.isFull) this.leaveFull();
+    }
+
+    enterFull() {
+      const { host, media } = this;
+      this.isFull = true;
+      this.raised = [media, host];
+      this.spread();
+      for (const one of this.raised) one.popover = 'manual';
+      this.raise();
+      this.place();
+      this.showFull();
+    }
+
+    /** What is raised last is on top of all, also of what the site has put on the whole screen. */
+    raise() {
+      if (this.raised.every((one) => one.matches(':popover-open'))) return;
+      for (const one of this.raised) {
+        if (one.matches(':popover-open')) one.hidePopover();
+        if (one.isConnected) one.showPopover();
+      }
+    }
+
+    leaveFull() {
+      const { host, media } = this;
+      this.isFull = false;
+      for (const one of [...this.raised].reverse()) {
+        if (one.matches(':popover-open')) one.hidePopover();
+        one.removeAttribute('popover');
+      }
+      if (this.oldStyle === null || this.oldStyle === undefined) media.removeAttribute('style'); else media.setAttribute('style', this.oldStyle);
+      host.style.left = '';
+      this.lifts = 0;
+      this.place();
+      this.showFull();
+      // Sites measure their video anew.
+      setTimeout(() => window.dispatchEvent(new Event('resize')), 60);
+    }
+
+    showFull() {
       this.fullButton.replaceChildren(picture(this.isFull ? 'small' : 'full'));
       this.wake();
-      this.tick();
     }
 
     // -- What it does.
@@ -612,6 +672,7 @@
       // The button that skips an advertisement belongs to the site.
       const isAd = youtube.isHere && youtube.shows();
       if (this.host.style.visibility !== (isAd ? 'hidden' : 'visible')) this.host.style.setProperty('visibility', isAd ? 'hidden' : 'visible', 'important');
+      this.syncFull(isAd);
       if (isAd) return;
       if (media.controls) { this.hadControls = true; media.controls = false; }
       this.place();
@@ -739,6 +800,7 @@
         this.firstCues = tidy([...track.cues].map((cue) => ({ start: cue.startTime, end: cue.endTime, text: clean(cue.text || '') })));
       }
       const isOn = setup.lines > 0;
+      youtube.hideLines(isOn && this.firstCues.length > 0);
       const time = media.currentTime;
       const cue = isOn ? this.cueAt(this.firstCues, time) : null;
       if (isOn) this.style();
@@ -927,6 +989,14 @@
 
   // Sounds are often played without being put on the page, where their events are not heard.
   const known = new WeakSet();
+  // Sites that fill the screen with the bare video get the page with this player instead.
+  for (const name of ['requestFullscreen', 'webkitRequestFullscreen', 'webkitRequestFullScreen', 'webkitEnterFullscreen', 'webkitEnterFullScreen']) {
+    const usual = HTMLVideoElement.prototype[name];
+    if (usual) HTMLVideoElement.prototype[name] = function (...args) {
+      const player = players.get(this);
+      return player && !player.isFull && !setup.fills ? player.toggleFull() : usual.apply(this, args);
+    };
+  }
   const { play } = HTMLMediaElement.prototype;
   HTMLMediaElement.prototype.play = function (...args) {
     if (!this.isConnected && !known.has(this)) {

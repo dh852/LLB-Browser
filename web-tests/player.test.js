@@ -259,6 +259,74 @@ test('full screen keeps the buttons and the lines, which stand under the picture
   await until(() => page.evaluate(`Math.abs((${host})().getBoundingClientRect().height - 225) < 1`));
 });
 
+/** Like YouTube's: the video, and beside it a layer with the site's buttons, both in the element that fills the screen. */
+const LAYERED = (more = '') => `<div id=box style="position:relative;width:400px;height:225px;background:#000"><style>#box:fullscreen video{position:absolute;top:237px}</style>
+  <div style="position:absolute;inset:0">${VIDEO('', TRACKS)}</div>
+  <div id=own style="position:absolute;inset:0;z-index:50" onclick="window.siteTaps=(window.siteTaps||0)+1"></div>${more}</div><p id=under>Text</p>`;
+const isOnTop = (x, y) => `document.elementFromPoint(${x}, ${y}) === (${host})()`;
+const fillBySite = async (page, what = 'box') => {
+  await page.evaluate((id) => {
+    const start = document.createElement('button');
+    start.id = 'fill';
+    start.style.cssText = 'position:fixed;left:0;top:500px;width:100px;height:60px';
+    start.onclick = () => document.getElementById(id).requestFullscreen();
+    document.body.append(start);
+  }, what);
+  await page.touchscreen.tap(50, 530);
+  await until(() => page.evaluate(() => !!document.fullscreenElement));
+};
+
+test("the site's own full screen gets this player too, and a word can be tapped there", async () => {
+  const { page, sent } = await open(LAYERED(), { lines: 2 });
+  await start(page);
+  await page.evaluate(() => { document.querySelector('video').currentTime = 5; });
+  await fillBySite(page);
+  await until(() => page.evaluate(`${isOnTop(200, 350)} && ${isOnTop(200, 60)} && ${isOnTop(200, 680)}`));
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/site-full.png` });
+  await until(async () => (await line(page, 'first')) === 'The person you want to become.');
+  const [x, y] = await inside(page, (root) => { const box = [...root.querySelectorAll('.first span')].find((item) => item.textContent === 'become').getBoundingClientRect(); return [box.left + box.width / 2, box.top + box.height / 2]; });
+  await page.touchscreen.tap(x, y);
+  const word = await until(() => sent.find((message) => message.type === 'word'));
+  assert.deepEqual([word.text, word.full], ['become', true]);
+  await press(page, 'full');
+  await until(() => page.evaluate(() => !document.fullscreenElement));
+  await until(() => page.evaluate(() => document.querySelector('video').getAttribute('style') === 'width:400px;height:225px;display:block'));
+  await until(() => page.evaluate(`Math.abs((${host})().getBoundingClientRect().height - 225) < 1 && ${isOnTop(200, 110)} && document.elementFromPoint(20, 250).id === 'under'`));
+  assert.equal(await page.evaluate(() => window.siteTaps), undefined);
+});
+
+test('it comes back on top each time the site draws its buttons anew, also after many times', async () => {
+  const { page } = await open(LAYERED());
+  await start(page);
+  for (let i = 0; i < 2; i++) {
+    await fillBySite(page);
+    await until(() => page.evaluate(isOnTop(200, 60)));
+    await page.evaluate(() => document.exitFullscreen());
+    await until(() => page.evaluate(`!document.fullscreenElement && ${isOnTop(200, 110)}`));
+    await page.evaluate(() => document.getElementById('fill').remove());
+  }
+});
+
+test('a small video in a site that fills the screen stays where it is', async () => {
+  const { page } = await open(`<div id=box style="background:#fff"><video src="/media/video.webm" style="width:240px;height:135px;display:block"></video><p>Text</p></div>`);
+  await start(page);
+  await fillBySite(page);
+  await pause(400);
+  assert.equal(await page.evaluate(() => document.querySelector('video').matches(':popover-open')), false);
+  assert.equal(await page.evaluate(isOnTop(120, 60)), true);
+});
+
+test('a video that the site fills the screen with by itself', async () => {
+  const { page } = await open(VIDEO('controls'));
+  await start(page);
+  await fillBySite(page, 'v');
+  await until(() => page.evaluate(isOnTop(200, 350)));
+  await press(page, 'pause');
+  await until(async () => (await state(page)).paused);
+  await press(page, 'full');
+  await until(() => page.evaluate(() => !document.fullscreenElement));
+});
+
 test('it stands over what the site has put on its video', async () => {
   const { page } = await open(`<div style="position:relative;width:400px;height:225px"><div style="position:absolute;inset:0">${VIDEO()}</div>
     <div id=own style="position:absolute;inset:0;z-index:50"></div></div>`);
@@ -308,7 +376,7 @@ test("YouTube's captions are read with the mark of its own player", async () => 
     const url = new URL(request.url());
     if (url.hostname !== 'm.youtube.com') return request.continue();
     if (url.pathname === '/watch') {
-      return request.respond({ contentType: 'text/html', body: `<!doctype html><title>Clip</title><div id=movie_player class=html5-video-player><video src="/media/video.webm" style="width:400px;height:225px"></video></div><script>
+      return request.respond({ contentType: 'text/html', body: `<!doctype html><title>Clip</title><div id=movie_player class=html5-video-player><video src="/media/video.webm" style="width:400px;height:225px"></video><div class=caption-window>so what</div></div><script>
         const player = document.getElementById('movie_player');
         const track = (code, kind) => ({ baseUrl: '/api/timedtext?v=abc&lang=' + code + (kind ? '&kind=' + kind : ''), languageCode: code, kind, vssId: (kind ? 'a.' : '.') + code });
         player.getPlayerResponse = () => ({ videoDetails: { videoId: 'abc' }, captions: { playerCaptionsTracklistRenderer: { captionTracks: [track('en', 'asr')] } } });
@@ -332,4 +400,5 @@ test("YouTube's captions are read with the mark of its own player", async () => 
   // The button that skips an advertisement stays free.
   await page.evaluate(() => document.getElementById('movie_player').classList.add('ad-showing'));
   await until(() => page.evaluate(`getComputedStyle((${host})()).visibility === 'hidden'`));
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.caption-window')).display), 'none');
 });
