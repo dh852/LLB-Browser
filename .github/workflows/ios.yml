@@ -1,3 +1,4 @@
+# With [phone] in the message of a commit the file for a real iPhone is built too, with [publish] it is put on the branch apk.
 name: iOS
 on:
   push:
@@ -10,6 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   simulator:
+    if: ${{ !contains(github.event.head_commit.message, '[publish]') }}
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -49,7 +51,7 @@ jobs:
           xcrun simctl boot "iPhone 17" || true
           xcrun simctl spawn "iPhone 17" log stream --level info --predicate 'process == "LLB"' --style compact > /tmp/app.log 2>&1 &
           python3 -m http.server 8099 --directory Tests/site > /tmp/site.log 2>&1 &
-          xcodebuild test-without-building $(for t in test7Ads test9Book; do echo "-only-testing:Tests/Walk/$t"; done) -project LLB.xcodeproj -scheme LLB -destination 'platform=iOS Simulator,name=iPhone 17' \
+          xcodebuild test-without-building -project LLB.xcodeproj -scheme LLB -destination 'platform=iOS Simulator,name=iPhone 17' \
             -derivedDataPath build/xcode > build/test.log 2>&1 &
           walk=$!
           for i in $(seq 1 80); do sleep 8; kill -0 $walk 2>/dev/null || break; done
