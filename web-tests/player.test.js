@@ -148,6 +148,12 @@ test('silent moving decorations and small videos are left alone', async () => {
   await until(() => inside(page, () => true));
 });
 
+test('a row of short clips keeps its own way', async () => {
+  const { page } = await open('<video src="/media/video.webm" autoplay style="width:400px;height:650px"></video>');
+  await pause(900);
+  assert.equal(await inside(page, () => true), null);
+});
+
 test('switched off in the settings', async () => {
   const { page, sent } = await open(VIDEO('autoplay controls'), { isOn: false });
   await until(() => sent.length);

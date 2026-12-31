@@ -607,14 +607,15 @@
     tick() {
       const { media } = this;
       if (!media.isConnected && !this.isSound) return this.remove();
-      if (youtube.isHere && this.video !== youtube.id()) this.renew();
+      this.count = (this.count || 0) + 1;
+      if (youtube.isHere && this.count % 10 === 0 && this.video !== youtube.id()) this.renew();
       // The button that skips an advertisement belongs to the site.
       const isAd = youtube.isHere && youtube.shows();
       if (this.host.style.visibility !== (isAd ? 'hidden' : 'visible')) this.host.style.setProperty('visibility', isAd ? 'hidden' : 'visible', 'important');
       if (isAd) return;
       if (media.controls) { this.hadControls = true; media.controls = false; }
       this.place();
-      if ((this.count = (this.count || 0) + 1) % 10 === 0) this.checkTop();
+      if (this.count % 10 === 0) this.checkTop();
       if (!this.isQuiet && Date.now() > this.quietAt && !media.paused && this.panel.hidden && !this.isDragging) this.calm();
       this.dress();
       this.showState();
@@ -904,6 +905,8 @@
     if (!(media instanceof HTMLVideoElement)) return !media.muted && media.volume > 0 && !(media.duration < 20);
     const box = media.getBoundingClientRect();
     if (box.width < 200 || box.height < 110) return false;
+    // Endless rows of short clips are swiped, and the buttons beside the clip are on top of it.
+    if (box.height > box.width && box.height > innerHeight * 0.75) return false;
     return !media.muted || (!media.loop && !!navigator.userActivation && navigator.userActivation.isActive);
   }
   async function look(media) {
