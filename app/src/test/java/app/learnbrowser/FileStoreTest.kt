@@ -2,6 +2,8 @@ package app.learnbrowser
 
 import android.Manifest
 import android.app.Application
+import android.app.Notification
+import android.app.NotificationManager
 import android.os.Environment
 import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
@@ -181,6 +183,8 @@ class FileStoreTest {
         val file = File(app.cacheDir, "b.epub").apply { writeText("b") }
         model.save(offer.copy(ready = file), english)
         assertEquals(listOf("b.epub"), names(english))
+        fun told() = shadowOf(app.getSystemService(NotificationManager::class.java)).allNotifications.map { it.extras.getString(Notification.EXTRA_TITLE) }
+        assertEquals("a file that was here already is told about like any other", listOf("b.epub"), told())
         assertEquals(english, model().targetFor(offer))
         assertEquals("apps can be installed only from there", Folder.DEVICE, model.targetFor(Downloads.offer("https://a.com/b.apk", null, null, 0, "", null)))
         model.rename(find(Folder.MAIN, "Books"), "Книги")
@@ -190,6 +194,7 @@ class FileStoreTest {
         val secret = store.createFolder(Folder.PRIVATE, "Secret")!!
         model.save(offer.copy(ready = file), secret)
         assertEquals(secret, model.target)
+        assertEquals("the name of a private file is not told", listOf("b.epub", app.getString(R.string.private_file)).sorted(), told().sortedBy { it })
         PrivateLock(app).set("1234")
         assertEquals("its name is not shown while it is closed", Folder.PRIVATE, model().target)
     }

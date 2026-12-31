@@ -112,6 +112,9 @@ class FilesModel(
             turn.withLock {
                 val isSaved = withContext(io) { store.add(offer.ready, offer.name, to) }
                 notice = if (isSaved) Notice.SAVED else Notice.NOT_SAVED
+                // The picture was here before the reader asked to save it, but it is a download like any other.
+                val state = if (isSaved) SavedFile.State.DONE else SavedFile.State.FAILED
+                DownloadNews(application).tell(Load(loader.nextId(), offer.url, offer.name, offer.type, offer.userAgent, offer.page, to, state))
             }
         }
     }

@@ -389,7 +389,7 @@
     <string name="picture_failed">The image could not be loaded.</string>
     <string name="picture_copied">Image copied</string>
     <string name="picture_unknown">The app cannot show images of this kind. You can download it.</string>
-    <string name="file_saved">The file is saved in Downloads</string>
+    <string name="file_saved">The file is saved</string>
     <string name="file_not_saved">The file could not be saved. The phone may be short of space.</string>
     <string name="name">Name</string>
     <string name="place">Location</string>

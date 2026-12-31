@@ -392,7 +392,7 @@
     <string name="picture_failed">Не удалось загрузить изображение.</string>
     <string name="picture_copied">Изображение скопировано</string>
     <string name="picture_unknown">Этот вид изображений приложение показать не может. Его можно скачать.</string>
-    <string name="file_saved">Файл сохранён в «Загрузках»</string>
+    <string name="file_saved">Файл сохранён</string>
     <string name="file_not_saved">Не удалось сохранить файл. Возможно, на телефоне мало места.</string>
     <string name="name">Имя</string>
     <string name="place">Расположение</string>

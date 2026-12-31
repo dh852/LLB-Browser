@@ -265,7 +265,7 @@ internal fun FileOfferForm(offer: FileOffer, files: FilesModel, onDecide: (Folde
     val mayTell = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { save() }
     PlaceForm(files, R.string.save_file, start, R.string.save, emptyList(), onClose = {}, onDone = { folder ->
         place = folder
-        val isAllowed = Build.VERSION.SDK_INT < 33 || offer.ready != null ||
+        val isAllowed = Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         if (isAllowed) save() else mayTell.launch(Manifest.permission.POST_NOTIFICATIONS)
     }) {

@@ -14,7 +14,6 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.text.format.Formatter
 import androidx.core.app.ServiceCompat
-import app.learnbrowser.MainActivity
 import app.learnbrowser.R
 import app.learnbrowser.data.InterfaceLanguage
 import app.learnbrowser.data.SavedFile
@@ -28,6 +27,7 @@ import kotlinx.coroutines.launch
 class DownloadService : Service() {
     private val scope = CoroutineScope(Dispatchers.Main.immediate)
     private val notifications get() = getSystemService(NotificationManager::class.java)
+    private val news by lazy { DownloadNews(this) }
     private val loader by lazy { Loader.of(this) }
     private var awake: PowerManager.WakeLock? = null
 
@@ -37,10 +37,9 @@ class DownloadService : Service() {
         super.onCreate()
         InterfaceLanguage(this).apply()
         notifications.createNotificationChannel(NotificationChannel(GOING, getString(R.string.downloads_going), NotificationManager.IMPORTANCE_LOW))
-        notifications.createNotificationChannel(NotificationChannel(ENDED, getString(R.string.downloads_ended), NotificationManager.IMPORTANCE_DEFAULT))
         showGoing(loader.loads.value)
         awake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "learnbrowser:download").apply { acquire(LONGEST) }
-        scope.launch { for (load in loader.news) showEnded(load) }
+        scope.launch { for (load in loader.news) news.tell(load) }
         scope.launch {
             loader.loads.collect { loads ->
                 if (loads.none { it.isActive }) {
@@ -71,9 +70,6 @@ class DownloadService : Service() {
         super.onDestroy()
     }
 
-    /** The names of private files are nobody's business. */
-    private fun nameOf(load: Load) = if (load.target.area == Area.PRIVATE) getString(R.string.private_file) else load.name
-
     private fun showGoing(loads: List<Load>) {
         val active = loads.filter { it.isActive }
         val one = active.singleOrNull()
@@ -81,7 +77,7 @@ class DownloadService : Service() {
         val size = if (active.any { it.size == 0L }) 0 else active.sumOf { it.size }
         fun bytes(count: Long) = Formatter.formatShortFileSize(this, count)
         val builder = Notification.Builder(this, GOING).setSmallIcon(R.drawable.ic_download).setOngoing(true).setOnlyAlertOnce(true)
-            .setContentTitle(one?.let(::nameOf) ?: getString(R.string.files_going, active.size))
+            .setContentTitle(one?.let(news::nameOf) ?: getString(R.string.files_going, active.size))
             .setContentText(
                 when {
                     active.isNotEmpty() && active.all { it.state == SavedFile.State.WAITING } -> getString(R.string.file_waiting)
@@ -90,7 +86,7 @@ class DownloadService : Service() {
                 },
             )
             .setProgress(100, if (size > 0) (100 * done / size).toInt() else 0, size == 0L)
-            .setContentIntent(open(Folder.MAIN, 0))
+            .setContentIntent(news.open(Folder.MAIN, 0))
         if (one != null) {
             val stop = PendingIntent.getService(
                 this, one.id.toInt(), Intent(this, DownloadService::class.java).setAction(STOP).putExtra(ID, one.id), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
@@ -105,27 +101,9 @@ class DownloadService : Service() {
         }
     }
 
-    private fun showEnded(load: Load) {
-        val isDone = load.state == SavedFile.State.DONE
-        val id = ENDED_ID + load.id.toInt()
-        notifications.notify(
-            id,
-            Notification.Builder(this, ENDED).setSmallIcon(if (isDone) R.drawable.ic_check else R.drawable.ic_download).setAutoCancel(true)
-                .setContentTitle(nameOf(load)).setContentText(getString(if (isDone) R.string.file_done else R.string.file_failed))
-                .setContentIntent(open(if (isDone) load.target else Folder.MAIN, id)).build(),
-        )
-    }
-
-    private fun open(folder: Folder, code: Int) = PendingIntent.getActivity(
-        this, code, Intent(this, MainActivity::class.java).setAction(MainActivity.OPEN_DOWNLOADS).putExtra(MainActivity.FOLDER, folder.toString()),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-    )
-
     companion object {
         private const val GOING = "downloads"
-        private const val ENDED = "downloads-ended"
         private const val GOING_ID = 20
-        private const val ENDED_ID = 1000
         private const val STOP = "stop"
         private const val ID = "id"
         private const val LONGEST = 6 * 3600 * 1000L

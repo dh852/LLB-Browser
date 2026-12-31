@@ -108,9 +108,15 @@ class Loader(
     }
 
     @Synchronized
-    fun start(offer: FileOffer, target: Folder) {
+    fun nextId(): Long {
         val id = (list.value.maxOfOrNull { it.id } ?: 0).coerceAtLeast(prefs.getLong("last", 0)) + 1
         prefs.edit { putLong("last", id) }
+        return id
+    }
+
+    @Synchronized
+    fun start(offer: FileOffer, target: Folder) {
+        val id = nextId()
         offer.cookies?.let { cookies[id] = it }
         list.update { listOf(Load(id, offer.url, offer.name, offer.type, offer.userAgent, offer.page, target, size = offer.size.coerceAtLeast(0))) + it }
         write()
