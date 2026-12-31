@@ -114,3 +114,6 @@ final class PhoneHost: Host {
         return translator
     }
 }
+
+/// The translator's library names a class of the camera part of ML Kit, which this app does not have and never reaches.
+@objc(MLKVision3DPoint) public class CameraPoint: NSObject {}

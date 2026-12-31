@@ -32,7 +32,7 @@ jobs:
         run: |
           cd ios
           xcodebuild build-for-testing -project LLB.xcodeproj -scheme LLB -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 17' \
-            -derivedDataPath build/xcode CODE_SIGNING_ALLOWED=NO > build/xcode.log 2>&1 || { grep -E "error: |Undefined|undefined|ld: " build/xcode.log | cut -c1-500 | head -60; tail -12 build/xcode.log; exit 1; }
+            -derivedDataPath build/xcode CODE_SIGNING_ALLOWED=NO > build/xcode.log 2>&1 || { grep -A30 "Undefined symbols" build/xcode.log | cut -c1-300; grep -E "error: |ld: " build/xcode.log | cut -c1-500 | head -60; tail -12 build/xcode.log; exit 1; }
       - name: Walk through the app
         run: |
           cd ios
@@ -74,7 +74,7 @@ jobs:
         run: |
           cd ios
           xcodebuild build -project LLB.xcodeproj -target LLB -configuration Release -sdk iphoneos SYMROOT="$PWD/build/out" \
-            CODE_SIGNING_ALLOWED=NO > build/xcode.log 2>&1 || { grep -E "error: |Undefined|undefined|ld: " build/xcode.log | cut -c1-500 | head -60; tail -12 build/xcode.log; exit 1; }
+            CODE_SIGNING_ALLOWED=NO > build/xcode.log 2>&1 || { grep -A30 "Undefined symbols" build/xcode.log | cut -c1-300; grep -E "error: |ld: " build/xcode.log | cut -c1-500 | head -60; tail -12 build/xcode.log; exit 1; }
       - name: Pack for installing
         run: |
           cd ios/build
