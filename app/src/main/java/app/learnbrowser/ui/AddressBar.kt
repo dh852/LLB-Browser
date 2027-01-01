@@ -189,7 +189,7 @@ internal data class Completion(private val rest: String, private val mark: Color
 }
 
 @Composable
-private fun Bar(modifier: Modifier, content: @Composable RowScope.() -> Unit) =
+internal fun Bar(modifier: Modifier, content: @Composable RowScope.() -> Unit) =
     Surface(modifier.height(48.dp), BarShape, MaterialTheme.colorScheme.surfaceContainerHighest) {
         Row(verticalAlignment = Alignment.CenterVertically, content = content)
     }

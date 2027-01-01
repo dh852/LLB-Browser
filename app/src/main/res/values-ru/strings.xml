@@ -437,6 +437,10 @@
     <string name="subtitles_automatic">автоматические</string>
     <string name="subtitles_note">Субтитры берутся с сайта, если они там есть. Нажмите на слово в субтитрах, чтобы остановить видео и увидеть перевод.</string>
     <string name="open_elsewhere">Открыть в другом приложении</string>
+    <string name="find_on_page">Найти на странице</string>
+    <string name="find_previous">Предыдущее совпадение</string>
+    <string name="find_next">Следующее совпадение</string>
+    <string name="find_close">Закрыть поиск</string>
     <string name="copy_word">Скопировать слово или фразу</string>
     <string name="copied">Скопировано</string>
     <string name="try_saying">Произнести и проверить произношение</string>

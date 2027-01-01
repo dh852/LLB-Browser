@@ -89,6 +89,7 @@ import app.learnbrowser.web.Incognito
 import app.learnbrowser.web.LoadProblem
 import app.learnbrowser.web.PagePicture
 import app.learnbrowser.web.PageState
+import app.learnbrowser.web.PageSearch
 import app.learnbrowser.web.PageTranslation
 import app.learnbrowser.web.ReaderWebView
 import app.learnbrowser.web.SiteRequest
@@ -126,6 +127,8 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
     /** What is typed into the address field, or null when it only shows where the reader is. */
     var newAddress by remember { mutableStateOf<TextFieldValue?>(null) }
     var tabsOpen by remember { mutableStateOf(false) }
+    /** The reader looks for something on the page. */
+    var isSearching by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val tabs = remember {
@@ -244,7 +247,7 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
     }
     /** What the panel under the address field shows, or null while it is closed. */
     var siteFacts by remember { mutableStateOf<SiteFacts?>(null) }
-    LaunchedEffect(tab, url) { siteFacts = null }
+    LaunchedEffect(tab, url) { siteFacts = null; isSearching = false }
     // Taps that missed the words in another tab do not count here.
     LaunchedEffect(tab) { model.closeModeHint() }
     // A link from another app opens a tab of its own.
@@ -291,6 +294,7 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
     }
 
     BackHandler(tab.canGoBack) { web.goBack() }
+    BackHandler(isSearching) { isSearching = false }
     BackHandler(model.popup != null) { model.closePopup() }
     BackHandler(newAddress != null) { newAddress = null }
     LaunchedEffect(newAddress?.text, tab.isPrivate) { model.suggestions.typed(newAddress?.text.orEmpty(), tab.isPrivate) }
@@ -305,7 +309,9 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                 Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     val typed = newAddress
                     if (tab.isPrivate && !isHome) Icon(painterResource(R.drawable.ic_incognito), stringResource(R.string.private_tab), Modifier.padding(horizontal = 8.dp).size(24.dp))
-                    if (typed == null) {
+                    if (isSearching && !isHome) {
+                        PageSearchBar(web, Modifier.weight(1f)) { isSearching = false }
+                    } else if (typed == null) {
                         if (isHome) Spacer(Modifier.weight(1f)) else AddressLabel(
                             url, tab.title, loading = tab.progress < 100, Modifier.weight(1f),
                             onSite = showSite,
@@ -317,6 +323,7 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                             { model.closePopup(); web.loadUrl(model.bookPages.contentsUrl(id)) }
                         }, onRead = startReading.takeIf { url.isNotEmpty() && !isReading }, isTranslated = tab.isTranslated,
                             onTranslate = (if (tab.isTranslated) showOriginal else showTranslation).takeIf { url.isNotEmpty() },
+                            onSearch = { model.closePopup(); isSearching = true }.takeIf { PageSearch.IS_SUPPORTED && !isHome },
                             onBookmark = {
                                 sites.addBookmark(url, tab.title, tab.icon, tab.bigIcon)
                                 Toast.makeText(context, R.string.bookmark_added, Toast.LENGTH_SHORT).show()
@@ -396,8 +403,8 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                 AnimatedVisibility(isReading, enter = expandVertically(Motion.quick()) + fadeIn(Motion.fade()), exit = shrinkVertically(Motion.quick()) + fadeOut(Motion.fade())) {
                     AloudBar(model.aloud, stopReading)
                 }
-                // The keyboard leaves little room for the suggestions.
-                if (newAddress == null) Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                // The keyboard leaves little room for the suggestions and for what is found.
+                if (newAddress == null && !isSearching) Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     BarButton(R.drawable.ic_chevron_left, R.string.back, tab.canGoBack) { web.goBack() }
                     // At the end of the history there is nowhere to go forward, so the way home takes this place.
                     if (tab.canGoForward) {
@@ -467,13 +474,13 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
 @Composable
 private fun BrowserMenu(
     model: BrowserViewModel, onContents: (() -> Unit)?, onRead: (() -> Unit)?, isTranslated: Boolean, onTranslate: (() -> Unit)?,
-    onBookmark: (() -> Unit)?,
+    onSearch: (() -> Unit)?, onBookmark: (() -> Unit)?,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton({ model.refreshDue(); open = true }) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.menu)) }
         DropdownMenu(open, { open = false }) {
-            MenuItems(model, onContents, onRead, isTranslated, onTranslate, onBookmark) { open = false }
+            MenuItems(model, onContents, onRead, isTranslated, onTranslate, onSearch, onBookmark) { open = false }
         }
     }
 }
@@ -481,7 +488,7 @@ private fun BrowserMenu(
 @Composable
 internal fun MenuItems(
     model: BrowserViewModel, onContents: (() -> Unit)?, onRead: (() -> Unit)?, isTranslated: Boolean, onTranslate: (() -> Unit)?,
-    onBookmark: (() -> Unit)?, onClose: () -> Unit,
+    onSearch: (() -> Unit)?, onBookmark: (() -> Unit)?, onClose: () -> Unit,
 ) {
     @Composable
     fun Item(icon: Int, text: String, onClick: () -> Unit) = DropdownMenuItem(
@@ -497,6 +504,7 @@ internal fun MenuItems(
     if (model.dueCount > 0) {
         Item(R.drawable.ic_cards, stringResource(R.string.review_count, model.dueCount), model::startReview)
     }
+    if (onSearch != null) Item(R.drawable.ic_search, stringResource(R.string.find_on_page), onSearch)
     Item(R.drawable.ic_words, stringResource(R.string.my_words), model::openWords)
     Item(R.drawable.ic_book, stringResource(R.string.books), model::openBooks)
     if (onBookmark != null) Item(R.drawable.ic_star_border, stringResource(R.string.add_bookmark), onBookmark)

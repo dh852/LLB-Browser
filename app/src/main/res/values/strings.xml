@@ -434,6 +434,10 @@
     <string name="subtitles_automatic">automatic</string>
     <string name="subtitles_note">Subtitles come from the site if it has them. Tap a word in them to pause the video and see its translation.</string>
     <string name="open_elsewhere">Open in another app</string>
+    <string name="find_on_page">Find on page</string>
+    <string name="find_previous">Previous match</string>
+    <string name="find_next">Next match</string>
+    <string name="find_close">Close search</string>
     <string name="copy_word">Copy the word</string>
     <string name="copied">Copied</string>
     <string name="try_saying">Say it and check your pronunciation</string>
