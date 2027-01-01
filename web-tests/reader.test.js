@@ -183,6 +183,13 @@ test('selection returns the phrase and its sentence', async () => {
   });
   assert.equal(s.text, 'gave up');
   assert.equal(s.sentence, 'They gave up at last.');
+  assert.equal(s.at, 5);
+  const marked = await page.evaluate(() => {
+    window.__reader.markSelection();
+    getSelection().removeAllRanges();
+    return [...CSS.highlights.get('reader-word')].map(String);
+  });
+  assert.deepEqual(marked, ['gave up']);
 });
 
 test('works on a page with a strict content security policy', async () => {
@@ -210,15 +217,73 @@ const marks = (page) => page.evaluate(() => ['light', 'dark'].map((on) =>
   [...(CSS.highlights.get(`reader-learning-on-${on}`) || [])].map((r) =>
     r.startContainer.data.slice(r.startOffset, r.endOffset))));
 const learn = (page, words, lang = 'en') =>
-  page.evaluate((w, l) => window.__reader.setLearning(w, l), words, lang);
+  page.evaluate((w, l) => window.__reader.setLearning(w, l), words.map((w) => (w.word ? w : { word: w })), lang);
+const FORMS = path.join(__dirname, '../app/src/main/assets/forms');
+const loadForms = (page, lang) => page.evaluate(fs.readFileSync(path.join(FORMS, `${lang}.js`), 'utf8'));
 
 test('words being learned are marked as whole words in any letter case', async () => {
   const page = await open(`<p>Stressed? "stressed", unstressed, stressed's. Don’t give up (yet).</p>
     <div style="background:#222;color:#ddd">stressed again</div><script>"stressed"</script>`);
   await learn(page, ['stressed', "don't", 'give up', '(']);
-  assert.deepEqual(await marks(page), [['Stressed', 'stressed', 'Don’t', 'give up'], ['stressed']]);
+  assert.deepEqual(await marks(page), [['give up', 'Stressed', 'stressed', 'Don’t'], ['stressed']]);
   await learn(page, []);
   assert.deepEqual(await marks(page), [[], []]);
+});
+
+test('all forms of a word are marked, and a tap tells which saved word it is', async () => {
+  const page = await open('<p>I stress. She stresses, she was STRESSED. Stressful university. He went, we go; the left hand.</p>');
+  await loadForms(page, 'en');
+  await learn(page, ['stressed', 'universe', { word: 'going', base: 'go' }]);
+  assert.deepEqual((await marks(page))[0], ['stress', 'stresses', 'STRESSED', 'went', 'go']);
+  assert.equal((await tap(page, 'stresses')).saved, 'stressed');
+  assert.equal((await tap(page, 'hand')).saved, null);
+  await learn(page, ['leave']);
+  assert.deepEqual((await marks(page))[0], ['left']);
+  await learn(page, [{ word: 'leaving', base: 'leave' }, { word: 'left', base: 'left' }]);
+  assert.equal((await tap(page, 'left')).saved, 'left');
+});
+
+test('English forms are recognised and lookalikes are not', async () => {
+  const page = await open('<p>x</p>');
+  await loadForms(page, 'en');
+  const wrong = await page.evaluate((same, different) => {
+    const { keys } = window.__readerForms;
+    const meet = (pair) => { const [a, b] = pair.split(' ').map(keys); return a.some((k) => b.includes(k)); };
+    return [...same.filter((p) => !meet(p)), ...different.filter(meet)];
+  }, ['hoping hope', 'hopped hop', 'made make', 'gone go', 'children child', 'cries cry', "dog's dog", 'noses nose', 'buses bus',
+    'churches church', 'travelled travel', 'called call', 'dying die', 'agreed agree', 'arrived arrive', 'noticing notice',
+    'breathing breathe', 'added add', 'freed free', 'quizzes quiz', 'knives knife', 'argued argue', 'studying study'],
+  ['university universe', 'evening even', 'news new', 'hop hope', 'star stare', 'this thi', 'breath breathe', 'wedding wed',
+    'caring car', 'general generic', 'does doe']);
+  assert.deepEqual(wrong, []);
+});
+
+test('forms are marked in every language that has a file', async () => {
+  const samples = {
+    de: ['Haus', 'Häusern'], fr: ['maison', 'maisons'], es: ['casa', 'casas'], it: ['gatto', 'gatti'], ru: ['книга', 'книгами'],
+    pl: ['kobieta', 'kobiety'], sv: ['bil', 'bilar'], tr: ['ev', 'evler'], pt: ['livro', 'livros'], cs: ['žena', 'ženy'],
+  };
+  for (const file of fs.readdirSync(FORMS).filter((f) => f.endsWith('.js'))) {
+    const lang = file.slice(0, -3);
+    const [word, form] = samples[lang] || ['x', 'x'];
+    const page = await open(`<p>${form}</p>`);
+    await loadForms(page, lang);
+    assert.equal(await page.evaluate(() => window.__readerForms.lang), lang);
+    await learn(page, [word], lang);
+    assert.deepEqual((await marks(page))[0], [form], lang);
+    await page.close();
+  }
+});
+
+test('the link to the next chapter is found under a finger', async () => {
+  const page = await open('<p>Text</p><a href="https://book.invalid/1/2" data-reader-link style="display:block">Next</a><a href="https://a.com">Other</a>');
+  const at = (sel) => page.evaluate((s, w, h) => {
+    const b = document.querySelector(s).getBoundingClientRect();
+    return window.__reader.linkAt((b.left + 5) / w, (b.top + 5) / h);
+  }, sel, W, H);
+  assert.deepEqual(await at('[data-reader-link]'), { href: 'https://book.invalid/1/2' });
+  assert.equal(await at('a:last-child'), null);
+  assert.equal(await at('p'), null);
 });
 
 test('words in Japanese are marked inside the running text', async () => {
@@ -278,4 +343,131 @@ test('text that may not be selected can be selected after a touch', async () => 
     return getSelection().toString().trim();
   });
   assert.equal(text, 'I feel stressed today.');
+});
+
+test('the story is cut into pieces to be read aloud, without the menus around it', async () => {
+  const page = await open(`<div>Home, forums, help and other things of the site that nobody wants to hear</div><div id=story>
+    <p>She slept <b>badly</b>. Do you feel tired? “No,” he said.</p><p>${'A long part of a sentence, '.repeat(20)}and its end.</p>${paragraphs(10)}</div>`);
+  const text = await page.evaluate(() => window.__reader.startAloud());
+  assert.deepEqual(text.pieces.slice(0, 2), ['She slept badly.', 'Do you feel tired?']);
+  assert.ok(text.pieces.every((p) => p.length <= 280 && p === p.trim()));
+  assert.ok(text.pieces.some((p) => p.endsWith('and its end.')));
+  assert.equal(text.pieces.filter((p) => /number\d/.test(p)).length, 10);
+  assert.equal(text.first, 0);
+  assert.ok(text.ends.includes(text.pieces.length - 1));
+});
+
+test('a word of the text that is read aloud is found by its place on the screen', async () => {
+  const page = await open(`<nav>Menu</nav><div id=story><p>She slept badly. Do you <b id=w>feel</b> tired?</p>${paragraphs(10)}</div>`);
+  const at = (id) => page.evaluate((id) => {
+    const r = document.getElementById(id).getBoundingClientRect();
+    return window.__reader.aloudAt((r.left + r.width / 2) / innerWidth, (r.top + r.height / 2) / innerHeight, 'en');
+  }, id);
+  assert.equal(await at('w'), null);
+  const text = await page.evaluate(() => window.__reader.startAloud());
+  const place = await at('w');
+  assert.equal(text.pieces[place.piece].slice(place.letter), 'feel tired?');
+  assert.equal(await page.evaluate(() => window.__reader.aloudAt(0.99, 0.99, 'en')), null);
+  // A little under the line, and a little after its end.
+  const nearby = await page.evaluate(() => {
+    const r = document.getElementById('w').getBoundingClientRect();
+    const p = document.createRange();
+    p.selectNodeContents(document.querySelector('#story p'));
+    const line = p.getBoundingClientRect();
+    return [[r.left + 5, r.bottom + 7], [line.right + 15, r.top + 5]].map(([x, y]) =>
+      window.__reader.aloudAt(x / innerWidth, y / innerHeight, 'en'));
+  });
+  assert.deepEqual(nearby.map((n) => n && text.pieces[n.piece].slice(n.letter)), ['feel tired?', 'tired?']);
+});
+
+test('reading aloud starts at the top of the screen, follows the word and does not tell AI more than was shown', async () => {
+  const page = await open(paragraphs(60));
+  await page.evaluate(() => window.scrollTo(0, document.getElementById('p20').offsetTop));
+  const text = await page.evaluate(() => window.__reader.startAloud());
+  assert.match(text.pieces[text.first], /number20 /);
+  assert.ok(!(await seen(page)).text.includes('number59'));
+  const marked = await page.evaluate((i) => {
+    window.__reader.showAloud(i, 0, 9);
+    return [...CSS.highlights.get('reader-aloud-word')].map(String).concat([...CSS.highlights.get('reader-aloud')].map(String));
+  }, 40);
+  assert.equal(marked[0], 'Paragraph');
+  assert.match(marked[1], /^Paragraph number40 .*screen\.$/);
+  await settle();
+  const y = await page.evaluate(() => document.getElementById('p40').getBoundingClientRect().top / innerHeight);
+  assert.ok(y > 0 && y < 0.72, `at ${y}`);
+  await page.evaluate(() => window.__reader.stopAloud());
+  assert.equal(await page.evaluate(() => CSS.highlights.has('reader-aloud')), false);
+});
+
+/** Translates everything that waits by writing every text in capitals. */
+const translateAll = (page) => page.evaluate(() => {
+  const asked = [];
+  for (let i = 0; i < 1000; i++) {
+    const { ids, texts } = window.__reader.nextTexts();
+    if (!ids.length) return asked;
+    asked.push(...texts);
+    window.__reader.putTexts(ids, texts.map((t) => (t === 'Keep me.' ? null : `[${t.toUpperCase()}]`)));
+  }
+  throw new Error('never ends');
+});
+
+test('the page is translated by sentences, links stay links, and the original comes back', async () => {
+  const html = `<nav><a href=#x>Home</a></nav><p id=a>She slept <i>very</i> badly. Keep me. He <b>ran</b>.</p>
+    <p id=b><a href=#s>Heart of the Ocean</a> by <a href=#l>Lady</a> At the bottom.</p><p id=c>one line<br>two  line</p>
+    <code>let x</code><p class=notranslate>menu</p><pre id=d>first row\nsecond row</pre><textarea>mine</textarea>`;
+  const page = await open(html);
+  const before = await page.evaluate(() => document.body.innerHTML);
+  assert.match((await page.evaluate(() => window.__reader.translatePage('ru'))).sample, /She slept very badly/);
+  const asked = await translateAll(page);
+  assert.ok(asked.includes('She slept very badly.'));
+  assert.ok(!asked.some((t) => /let x|menu|mine/.test(t)));
+  const text = (id) => page.evaluate((i) => document.getElementById(i).textContent, id);
+  assert.equal(await text('a'), '[SHE SLEPT VERY BADLY.] Keep me. [HE RAN.]');
+  assert.equal(await text('b'), '[HEART OF THE OCEAN] [BY] [LADY] [AT THE BOTTOM.]');
+  assert.equal(await page.evaluate(() => document.querySelector('#b a').textContent), '[HEART OF THE OCEAN]');
+  assert.equal(await text('c'), '[ONE LINE][TWO  LINE]');
+  assert.equal(await text('d'), '[FIRST ROW]\n[SECOND ROW]');
+  await page.evaluate(() => window.__reader.showOriginal());
+  assert.equal(await page.evaluate(() => document.body.innerHTML), before);
+  assert.equal(await page.evaluate(() => window.__reader.nextTexts()), null);
+  assert.equal(await page.evaluate(() => document.documentElement.hasAttribute('lang')), false);
+});
+
+test('translation starts with what is on the screen and follows what the page adds', async () => {
+  const page = await open(paragraphs(60));
+  await page.evaluate(() => { document.getElementById('p30').scrollIntoView(); window.__reader.translatePage('ru'); });
+  const first = await page.evaluate(() => { const b = window.__reader.nextTexts(); window.__reader.putTexts(b.ids, b.texts); return b.texts; });
+  assert.match(first[0], /number30/);
+  await translateAll(page);
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<p id=late>Late text.</p>'));
+  await settle();
+  assert.deepEqual(await translateAll(page), ['Late text.']);
+  await settle();
+  assert.deepEqual(await translateAll(page), []);
+});
+
+test('text that was not seen stays unseen in the translation and after it', async () => {
+  const page = await open(paragraphs(60));
+  await settle();
+  await page.evaluate(() => window.__reader.translatePage('ru'));
+  await translateAll(page);
+  assert.ok(!/NUMBER59/.test((await seen(page)).text));
+  assert.match((await seen(page)).text, /NUMBER0/);
+  await page.evaluate(() => window.__reader.showOriginal());
+  assert.ok(!(await seen(page)).text.includes('number59'));
+});
+
+test('a held picture is found under an empty sheet, but text in front of it wins', async () => {
+  const dot = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  const page = await open(`<div style="position:relative;width:300px;height:200px"><img src="${dot}" style="width:300px;height:200px">
+    <a href="https://a.com/" style="position:absolute;inset:0"><span style="position:absolute;left:0;top:0">Caption</span></a></div><p>Plain text.</p>`);
+  const at = (x, y) => page.evaluate((a, b, w, h) => window.__reader.pictureAt(a / w, b / h), x, y, W, H);
+  assert.deepEqual(await at(200, 150), { src: dot });
+  assert.deepEqual(await at(30, 22), {});
+  assert.deepEqual(await at(40, 245), {});
+});
+
+test('touches of the own player are told apart', async () => {
+  const page = await open('<p>Some text to read here</p><div data-llb-player style="position:fixed;inset:300px 0 0 0"></div>');
+  assert.deepEqual(await page.evaluate(() => [window.__reader.pictureAt(0.5, 0.8), window.__reader.pictureAt(0.2, 0.05)]), [{ player: true }, {}]);
 });

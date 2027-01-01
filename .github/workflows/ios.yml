@@ -1,0 +1,139 @@
+# With [phone] in the message of a commit the file for a real iPhone is built too, with [publish] it is put on the branch apk.
+name: iOS
+on:
+  push:
+    branches: [claude/project-thread-0n9f35]
+    paths: [".github/workflows/ios.yml", "ios/**"]
+permissions:
+  contents: read
+concurrency:
+  group: ios
+  cancel-in-progress: true
+jobs:
+  simulator:
+    if: ${{ !contains(github.event.head_commit.message, '[publish]') }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.konan
+            ~/.gradle/caches
+          key: ios-sim2-${{ hashFiles('ios/build.gradle.kts') }}
+      - run: brew install xcodegen
+      - uses: actions/cache/restore@v4
+        id: ready
+        with:
+          path: ios/build/bin
+          key: ios-sim-bin-${{ hashFiles('ios/src/**', 'ios/*.py', 'ios/build.gradle.kts', 'app/src/main/java/**', 'app/src/main/res/values*/**') }}
+      - run: READY=${{ steps.ready.outputs.cache-hit }} ios/pack.sh IosSimulatorArm64 Debug
+      - uses: actions/cache/save@v4
+        if: steps.ready.outputs.cache-hit != 'true'
+        with:
+          path: ios/build/bin
+          key: ios-sim-bin-${{ hashFiles('ios/src/**', 'ios/*.py', 'ios/build.gradle.kts', 'app/src/main/java/**', 'app/src/main/res/values*/**') }}
+      - uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.konan
+            ~/.gradle/caches
+          key: ios-sim2-${{ hashFiles('ios/build.gradle.kts') }}
+      - name: Build
+        run: |
+          cd ios
+          xcodebuild build-for-testing -project LLB.xcodeproj -scheme LLB -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 17' \
+            -derivedDataPath build/xcode CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO > build/xcode.log 2>&1 || { grep -A30 "Undefined symbols" build/xcode.log | cut -c1-300; grep -E "error: |ld: " build/xcode.log | cut -c1-500 | head -60; tail -12 build/xcode.log; exit 1; }
+      - name: Walk through the app
+        run: |
+          cd ios
+          xcrun simctl boot "iPhone 17" || true
+          xcrun simctl spawn "iPhone 17" log stream --level info --predicate 'process == "LLB"' --style compact > /tmp/app.log 2>&1 &
+          python3 -m http.server 8099 --directory Tests/site > /tmp/site.log 2>&1 &
+          xcodebuild test-without-building -project LLB.xcodeproj -scheme LLB -destination 'platform=iOS Simulator,name=iPhone 17' \
+            -derivedDataPath build/xcode > build/test.log 2>&1 &
+          walk=$!
+          for i in $(seq 1 80); do sleep 8; kill -0 $walk 2>/dev/null || break; done
+          kill $walk 2>/dev/null || true
+          echo "=== WALK"
+          grep -v "t = " build/test.log | tail -400 | cut -c1-300
+          ls /tmp/shots
+      - name: Pictures
+        if: always()
+        run: |
+          cd /tmp/shots
+          for f in *.jpg; do sips -Z 800 -s formatOptions 45 "$f" --out small.jpg > /dev/null; echo "PICTURE $f $(base64 -i small.jpg | tr -d '\n')"; done
+          rm -f small.jpg
+      - name: What the app said
+        if: always()
+        run: |
+          wc -l /tmp/app.log
+          grep -E "Translator:|AdRules|xception|LLBLog" /tmp/app.log | head -80 | cut -c1-600 || true
+          for f in ~/Library/Logs/DiagnosticReports/LLB*; do [ -f "$f" ] && head -c 6000 "$f"; done || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: /tmp/shots
+  phone:
+    if: contains(github.event.head_commit.message, '[phone]') || contains(github.event.head_commit.message, '[publish]')
+    runs-on: macos-26
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.konan
+            ~/.gradle/caches
+          key: ios-phone2-${{ hashFiles('ios/build.gradle.kts') }}
+      - run: brew install xcodegen
+      - uses: actions/cache/restore@v4
+        id: ready
+        with:
+          path: ios/build/bin
+          key: ios-phone-bin-${{ hashFiles('ios/src/**', 'ios/*.py', 'ios/build.gradle.kts', 'app/src/main/java/**', 'app/src/main/res/values*/**') }}
+      - run: READY=${{ steps.ready.outputs.cache-hit }} ios/pack.sh IosArm64 Release
+      - uses: actions/cache/save@v4
+        if: steps.ready.outputs.cache-hit != 'true'
+        with:
+          path: ios/build/bin
+          key: ios-phone-bin-${{ hashFiles('ios/src/**', 'ios/*.py', 'ios/build.gradle.kts', 'app/src/main/java/**', 'app/src/main/res/values*/**') }}
+      - uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.konan
+            ~/.gradle/caches
+          key: ios-phone2-${{ hashFiles('ios/build.gradle.kts') }}
+      - name: Build
+        run: |
+          cd ios
+          xcodebuild build -project LLB.xcodeproj -target LLB -configuration Release -sdk iphoneos SYMROOT="$PWD/build/out" \
+            CODE_SIGNING_ALLOWED=NO > build/xcode.log 2>&1 || { grep -A30 "Undefined symbols" build/xcode.log | cut -c1-300; grep -E "error: |ld: " build/xcode.log | cut -c1-500 | head -60; tail -12 build/xcode.log; exit 1; }
+      - name: Pack for installing
+        run: |
+          cd ios/build
+          mkdir -p Payload && cp -R out/Release-iphoneos/LLB.app Payload/
+          du -sh Payload/LLB.app Payload/LLB.app/* | sort -h | tail
+          lipo -info Payload/LLB.app/LLB; plutil -p Payload/LLB.app/Info.plist
+          zip -qry llb.ipa Payload && ls -la llb.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ipa
+          path: ios/build/llb.ipa
+      # The branch that holds the files for the readers' phones.
+      - name: Publish
+        if: contains(github.event.head_commit.message, '[publish]')
+        run: |
+          version=$(plutil -extract CFBundleShortVersionString raw ios/build/Payload/LLB.app/Info.plist)
+          git fetch -q --depth 1 origin apk
+          git worktree add -q /tmp/apk FETCH_HEAD
+          cp ios/build/llb.ipa "/tmp/apk/learn-language-browser-$version.ipa"
+          cd /tmp/apk
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "IPA $version"
+          git push -q origin HEAD:apk
+          md5 "learn-language-browser-$version.ipa"

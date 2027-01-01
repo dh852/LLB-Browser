@@ -1,0 +1,79 @@
+name: LLB
+options:
+  deploymentTarget: { iOS: "16.0" }
+  developmentLanguage: en
+packages:
+  MLKit:
+    url: https://github.com/d-date/google-mlkit-swiftpm
+    exactVersion: 9.0.3
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.15.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+targets:
+  LLB:
+    type: application
+    platform: iOS
+    sources:
+      - App
+      # Pages, scripts and samples of the Android app, put together by the build.
+      - { path: build/assets, type: folder, buildPhase: resources }
+      - { path: build/bundles/MLKitTranslate_resource.bundle, type: file, buildPhase: resources }
+    dependencies:
+      - { framework: build/Shared.xcframework, embed: true }
+      - { package: MLKit, product: MLKitTranslate }
+      # The translator's library uses these without saying so.
+      - { sdk: Accelerate.framework }
+      - { sdk: CoreMedia.framework }
+      - { sdk: CoreVideo.framework }
+      - { sdk: Metal.framework }
+      - { sdk: OpenGLES.framework }
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.learnbrowser
+        PRODUCT_NAME: LLB
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        OTHER_LDFLAGS: ["$(inherited)", "-ObjC", "-all_load"]
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ENABLE_DEBUG_DYLIB: NO
+    info:
+      path: build/Info.plist
+      properties:
+        CFBundleDisplayName: LLB
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleLocalizations: [en, ru]
+        UILaunchScreen: {}
+        UIApplicationSceneManifest: { UIApplicationSupportsMultipleScenes: false }
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        CADisableMinimumFrameDurationOnPhone: true
+        UIBackgroundModes: [audio]
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        # Sites without protection, and the computer at home, which has none.
+        NSAppTransportSecurity: { NSAllowsArbitraryLoads: true, NSAllowsLocalNetworking: true }
+        NSLocalNetworkUsageDescription: To find your computer with the AI in the home network.
+        NSCameraUsageDescription: The camera is for a site that you have allowed to use it.
+        NSMicrophoneUsageDescription: The microphone is for a site that you have allowed to use it.
+        NSLocationWhenInUseUsageDescription: The place is for the site that you have opened.
+        ITSAppUsesNonExemptEncryption: false
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Book
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [org.idpf.epub-container]
+  Tests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests/Walk.swift]
+    dependencies: [{ target: LLB }]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.learnbrowser.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  LLB:
+    build: { targets: { LLB: all, Tests: [test] } }
+    test: { targets: [Tests] }

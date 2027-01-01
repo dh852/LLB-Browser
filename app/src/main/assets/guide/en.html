@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>How to connect AI</title><link rel="stylesheet" href="guide.css"></head>
+<body>
+<h1>How to connect AI</h1>
+<p class="soft">Explanations and the chat are written by AI on your own computer. It can also read aloud with a natural voice in English and 30 more languages. It is free, and only your computer sees the text of your book.</p>
+<svg viewBox="0 0 360 236" role="img" aria-label="At home the phone reaches the computer over Wi-Fi, elsewhere over the internet with a secret key"><style>text{font:600 13px system-ui,Roboto,sans-serif;fill:var(--ink);text-anchor:middle}.s{font-weight:400;font-size:12px;fill:var(--soft)}</style>
+<rect x="124" y="4" width="232" height="112" rx="18" fill="var(--tint)" opacity=".55"/><text x="180" y="25">At home</text>
+<rect x="142" y="34" width="38" height="66" rx="7" fill="var(--card)" stroke="var(--main)" stroke-width="2.5"/><path d="M151 50h20M151 58h20M151 66h12" stroke="var(--line)" stroke-width="3" stroke-linecap="round"/><text x="161" y="112" class="s">phone</text>
+<path d="M190 66h54" stroke="var(--good)" stroke-width="3" stroke-dasharray="2 7" stroke-linecap="round"/><text x="217" y="56" class="s">Wi-Fi</text>
+<rect x="254" y="34" width="84" height="54" rx="6" fill="var(--card)" stroke="var(--main)" stroke-width="2.5"/><text x="296" y="67" style="fill:var(--main);font-size:17px">AI</text><path d="M296 89v9M280 99h32" stroke="var(--main)" stroke-width="2.5" stroke-linecap="round"/><text x="296" y="113" class="s">computer</text>
+<rect x="18" y="134" width="38" height="66" rx="7" fill="var(--card)" stroke="var(--main)" stroke-width="2.5"/><path d="M27 150h20M27 158h20M27 166h12" stroke="var(--line)" stroke-width="3" stroke-linecap="round"/><text x="37" y="216" class="s">phone</text><text x="37" y="126">Away</text>
+<path d="M64 168H262Q296 168 296 146V126" fill="none" stroke="var(--main)" stroke-width="3" stroke-dasharray="2 7" stroke-linecap="round"/>
+<g transform="translate(160 168)"><circle r="19" fill="var(--main)"/><path d="M-7 -1h14v10h-14zM-4 -1v-4a4 4 0 0 1 8 0v4" fill="none" stroke="var(--on)" stroke-width="2.4" stroke-linejoin="round"/></g><text x="160" y="206" class="s">internet, with a secret key</text></svg>
+<nav><a href="#home">1. At home</a><a href="#away">2. Away from home</a><a href="#help">If it does not work</a></nav>
+<div class="need"><h3>What you need</h3><ul><li>A Windows computer, best with an NVIDIA graphics card that has 12 GB of memory. On a weaker one the answers are slow.</li><li>13 GB of free space on any drive.</li><li>Home Wi-Fi with both the phone and the computer in it.</li></ul></div>
+<div class="note">The windows on the computer are in Russian for now. The pictures below show what to look for.</div>
+<h2 id="home">1. Connect at home</h2><p class="soft">You do this once. The steps take about ten minutes, the rest is downloading.</p>
+<section class="step" data-n="1"><h3>Download the archive on the computer</h3><p>It is needed on the computer, not on the phone. Send the link to yourself, by email or a messenger, and open it there.</p><a class="button" href="share:https://github.com/dh852/LLB-Browser/raw/apk/AI-for-pc.zip">Send myself the link</a><p class="soft">Or type this in the browser of the computer: <span style="display:block;word-break:break-all">github.com/dh852/LLB-Browser/raw/apk/AI-for-pc.zip</span></p></section>
+<section class="step" data-n="2"><h3>Extract the archive</h3><p>Right-click the archive, choose “Extract All” and pick a drive with 13 GB of free space. You get the folder <code>C:\AI</code>, <code>D:\AI</code> or the same on another drive.</p><p class="soft">Another folder works too if its path has only English letters. Program Files does not work, and OneDrive would upload the model to the cloud.</p><figure><div class="bar"><i></i><i></i><i></i>AI</div><div class="files"><div class=on>📄 install.bat<small>once</small></div><div>📄 start-ai.bat<small>every time</small></div><div>📄 away.bat<small>for AI away from home</small></div><div>📄 allow-phone.bat<small>if not found</small></div></div><figcaption>There are other files next to these. You do not need to open them.</figcaption></figure></section>
+<section class="step" data-n="3"><h3>Run install.bat</h3><p>It downloads everything itself, about 10 GB. When Windows asks for permission, press “Yes”, so that the phone can reach the computer.</p><figure><div class="ask">Do you want to allow this app to make changes to your device?<br><span class="on">Yes</span><span>No</span></div><figcaption>If you do not see this window, look for a flashing shield on the taskbar.</figcaption></figure><figure><div class="bar"><i></i><i></i><i></i>install.bat</div><div class="term"><span class="c">3/4. Скачиваю модель gemma4:12b, около 8 ГБ...</span>
+<span class="c">4/4. Скачиваю голоса для чтения, около 530 МБ...</span>
+
+<span class="g">Готово. Теперь запустите start-ai.bat.</span></div><figcaption>Wait for the green “Готово” (done). If the internet breaks off, run install.bat again and it goes on.</figcaption></figure></section>
+<section class="step" data-n="4"><h3>Run start-ai.bat</h3><p>It turns the AI on. Keep the window open while you read: closing it turns the AI off.</p><figure><div class="bar"><i></i><i></i><i></i>start-ai.bat</div><div class="term"><span class="g">ИИ работает. Не закрывайте это окно, пока читаете.</span>
+В приложении: Настройки, «Найти компьютер». Если не найдёт, введите адрес 192.168.1.20</div><figcaption>The green line says that the AI is running.</figcaption></figure></section>
+<section class="step last" data-n="5"><h3>Find the computer from the phone</h3><p>Connect the phone to your home Wi-Fi, open Settings here and tap “Find the computer”.</p><div class="phone"><div class="top"><span>12:30</span><span>Wi-Fi</span></div><div class="in"><h4>← Settings</h4><b>AI explanations</b><br><span class="btn">Find the computer</span></div></div><p>Done. Select a phrase on any page and tap “Explain”.</p></section>
+<div class="note"><b>Every day</b> you only need to run <code>start-ai.bat</code>.</div>
+<h2 id="away">2. Connect away from home</h2><p class="soft">Also once. After this the AI answers on mobile internet too, while the computer at home is on.</p>
+<div class="note"><b>Nothing to install on the phone.</b> Tailscale, which gives the computer an address on the internet, is already in the archive. The account is free.</div>
+<section class="step" data-n="1"><h3>Close the start-ai window</h3><p>Also turn off a VPN on the computer if you use one, as it can get in the way.</p></section>
+<section class="step" data-n="2"><h3>Run away.bat</h3><p>The Tailscale site opens. Sign in, for example with Google, and press Connect. If the site asks to allow Funnel, agree. Answer “Yes” to Windows again.</p><figure><div class="bar"><i></i><i></i><i></i>away.bat</div><div class="term"><span class="c">Сейчас откроется сайт Tailscale. Войдите через Google, это бесплатно.</span>
+
+Шаг 1 из 2. В браузере войдите в Tailscale, например через Google, и нажмите Connect.
+
+Адрес вашего компьютера в интернете: https://reader.example.ts.net
+
+<span class="g">Готово. Теперь:</span>
+1. Запустите start-ai.bat...</div><figcaption>You do not need to remember the address or type it on the phone. The app gets it by itself.</figcaption></figure></section>
+<section class="step" data-n="3"><h3>Run start-ai.bat again</h3><p>Wait for the word “проверено” (checked). The first time it can take about ten minutes.</p><figure><div class="bar"><i></i><i></i><i></i>start-ai.bat</div><div class="term"><span class="g">ИИ работает. Не закрывайте это окно, пока читаете.</span>
+
+Вне дома: подключаюсь к интернету...
+Вне дома: проверено, компьютер доступен через интернет.</div></figure></section>
+<section class="step" data-n="4"><h3>Open Settings on the phone at home</h3><p>The phone must be on your home Wi-Fi. The computer gives it a secret key, and in a few seconds you see this line:</p><div class="phone"><div class="top"><span>12:30</span><span>Wi-Fi</span></div><div class="in"><h4>← Settings</h4><b>AI explanations</b><br>Computer: 192.168.1.20:11434<div class="ok">Works away from home too, over the internet.</div></div></div></section>
+<section class="step last" data-n="5"><h3>Try it</h3><p>Turn off Wi-Fi on the phone and tap “Explain” on any page. From now on the phone picks the way itself: Wi-Fi at home, the internet elsewhere.</p></section>
+<h2 id="help">If it does not work</h2>
+<details><summary>The phone does not find the computer</summary><ul><li>The phone must be on your home Wi-Fi, not on mobile internet. A guest network does not work.</li><li>The start-ai window must be open on the computer with its green line.</li><li>Turn off VPN on the computer and on the phone.</li><li>Run <code>allow-phone.bat</code> and answer “Yes”.</li><li>Type the address that start-ai shows into Settings. It looks like 192.168.1.20.</li></ul></details>
+<details><summary>The reserve voice reads instead of Heart</summary><ul><li>Is the start-ai window open on the computer, with the words “Английский голос для чтения готов” (the English voice is ready)?</li><li>If it says “Голосов для чтения пока нет” (no voices yet), run install.bat.</li><li>Run <code>allow-phone.bat</code>: the program with the voice needs its own permission from Windows.</li></ul></details>
+<details><summary>Can I type the address that ends in ts.net?</summary><p>No, the app gets this address by itself, together with the key. Open Settings while the phone is on your home Wi-Fi and start-ai is running on the computer.</p></details>
+<details><summary>It works at home but not away</summary><ul><li>Is the computer on, with the start-ai window open and the word “проверено” in it?</li><li>Do the app settings say “Works away from home too”? If not, open them at home, on Wi-Fi.</li><li>Does the window say that the address does not answer? Wait about ten minutes. The details are in <code>data\away\log.txt</code>.</li></ul></details>
+<details><summary>How do I update the archive?</summary><p>Close start-ai and extract the new archive to the same place, replacing the files. Then run install.bat: it downloads only what is missing, such as the voice for reading. Do not delete anything, the model and the settings stay.</p></details>
+<details><summary>How do I connect another phone?</summary><p>At home, tap “Find the computer” on it. To use it away from home, run <code>away.bat</code> again, then start-ai, and open Settings on the new phone.</p></details>
+<details><summary>Is it safe?</summary><p>From the internet the computer answers only a phone with the secret key, and only questions to the AI and requests to read a text. The phone gets the key once, inside your home network. Files on the computer cannot be seen this way.</p></details>
+<details><summary>How do I remove everything?</summary><p>Delete the <code>AI</code> folder that you extracted. Rules that start with “Learn Language Browser” stay in the Windows firewall, and you can delete them too. To turn off only the access from outside, delete the folder <code>data\away</code>.</p></details>
+</body>
+</html>

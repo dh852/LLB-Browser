@@ -29,11 +29,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.learnbrowser.R
+import app.learnbrowser.data.InterfaceLanguage
 import app.learnbrowser.data.Language
 import app.learnbrowser.data.Languages
+import java.util.Locale
 
 @Composable
 fun OnboardingScreen(systemLanguage: Language, onDone: (target: Language, native: Language) -> Unit) {
@@ -67,13 +70,37 @@ fun LanguageNote(same: Boolean) = Text(
     color = if (same) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
 )
 
+/** Russian writes languages with a small letter inside a sentence, English does not. */
+fun Language.inSentence() = displayName().let { if (Locale.getDefault().language == "en") it else it.lowercase() }
+
+/** [chosen] is null for the language of the system. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun InterfaceLanguagePicker(chosen: Language?, onChoose: (Language?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    // Everyone finds the own language, whatever the texts around are in.
+    @Composable
+    fun name(language: Language?) = language?.displayName(Locale.forLanguageTag(language.code)) ?: stringResource(R.string.interface_system)
+    ExposedDropdownMenuBox(open, onExpandedChange = { open = it }) {
+        OutlinedTextField(
+            value = name(chosen), onValueChange = {}, readOnly = true, singleLine = true,
+            label = { Text(stringResource(R.string.interface_language)) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
+            modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+        )
+        ExposedDropdownMenu(open, onDismissRequest = { open = false }) {
+            for (one in listOf(null) + InterfaceLanguage.ALL) DropdownMenuItem(text = { Text(name(one)) }, onClick = { open = false; onChoose(one) })
+        }
+    }
+}
+
 /** A list with search: there are almost sixty languages. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LanguagePicker(label: String, selected: Language, onSelect: (Language) -> Unit) {
     var open by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
-    val all = remember { Languages.all() }
+    val all = remember(LocalConfiguration.current) { Languages.all() }
     ExposedDropdownMenuBox(open, onExpandedChange = { open = it; search = "" }) {
         OutlinedTextField(
             value = if (open) search else selected.displayName(),

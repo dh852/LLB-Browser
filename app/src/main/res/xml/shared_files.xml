@@ -1,0 +1,9 @@
+<paths>
+    <external-files-path name="files" path="files/" />
+    <external-files-path name="trash" path="trash/" />
+    <files-path name="files-inside" path="files/" />
+    <files-path name="trash-inside" path="trash/" />
+    <files-path name="private" path="private/" />
+    <external-path name="device" path="Download/" />
+    <cache-path name="pictures" path="pictures/" />
+</paths>

@@ -1,12 +1,16 @@
 package app.learnbrowser
 
 import app.learnbrowser.ai.AiException
+import app.learnbrowser.ai.Away
 import app.learnbrowser.ai.ChatMessage
 import app.learnbrowser.ai.Computer
 import app.learnbrowser.ai.ComputerAiService
 import app.learnbrowser.ai.ComputerFinder
 import app.learnbrowser.ai.LanguagePair
 import app.learnbrowser.ai.PageContext
+import app.learnbrowser.ai.BaseForm
+import app.learnbrowser.ai.Presence
+import app.learnbrowser.ai.WordKind
 import app.learnbrowser.ai.WordMeaning
 import app.learnbrowser.data.Language
 import kotlinx.coroutines.flow.first
@@ -60,9 +64,12 @@ class ComputerAiServiceTest {
 
     @Test
     fun `word comes back with dictionary form and translation`() = runBlocking {
-        answer("""{"dictionary_form": "stressed about sth", """, """"translation": "напряжённый"}""")
+        answer(
+            """{"translation": "напряжённый из-за", """,
+            """"dictionary_form": "stressed about sth", "dictionary_translation": "напряжённый"}""",
+        )
         assertEquals(
-            WordMeaning("stressed about sth", "напряжённый"),
+            WordMeaning("stressed about", "напряжённый из-за", "stressed about sth", "напряжённый"),
             service().translateWord("stressed", "Do you feel stressed about work?", 12, pair),
         )
         val request = server.takeRequest()
@@ -72,6 +79,15 @@ class ComputerAiServiceTest {
         assertEquals(false, body.getBoolean("think"))
         assertTrue(body.has("format"))
         assertTrue(body.toString().contains("Do you feel [[stressed]] about work?"))
+    }
+
+    @Test
+    fun `a selected phrase is translated with the text around it`() = runBlocking {
+        answer("Он сдался", ".\n")
+        assertEquals("Он сдался.", service().translatePhrase("He gave up.", "Then he gave up.", page, pair))
+        val messages = JSONObject(server.takeRequest().body!!.utf8()).getJSONArray("messages")
+        assertTrue(messages.getJSONObject(0).getString("content").contains("He opened the door."))
+        assertTrue(messages.getJSONObject(1).getString("content").contains("<selected>He gave up.</selected>"))
     }
 
     @Test
@@ -150,7 +166,163 @@ class ComputerAiServiceTest {
 
     @Test
     fun `answers in another shape are not shown as a translation`() {
-        assertNull(ComputerAiService.parseMeaning("I am not sure."))
-        assertNull(ComputerAiService.parseMeaning("""{"dictionary_form":"a","translation":""}"""))
+        assertNull(ComputerAiService.parseMeaning("I am not sure.", "a", "a", 0))
+        assertNull(ComputerAiService.parseMeaning("""{"dictionary_form":"a","translation":""}""", "a", "a", 0))
+    }
+
+    @Test
+    fun `the word stays as it is in the text`() {
+        fun shown(form: String, sentence: String): Pair<String, String> {
+            val at = sentence.indexOf("[[")
+            val word = sentence.substringAfter("[[").substringBefore("]]")
+            return ComputerAiService.parseMeaning(
+                JSONObject().put("translation", "x").put("dictionary_translation", "base").put("dictionary_form", form).toString(),
+                word, sentence.replace("[[", "").replace("]]", ""), at,
+            )!!.let { it.inText to it.translation }
+        }
+        assertEquals("readers" to "x", shown("reader", "The [[readers]] unite."))
+        assertEquals("went" to "x", shown("go", "He [[went]] home."))
+        assertEquals("figured it out" to "x", shown("figure out", "He finally figured it [[out]] at midnight."))
+        assertEquals("gave up" to "x", shown("give up", "She [[gave]] up after that."))
+        assertEquals("In the end" to "x", shown("in the end", "[[In]] the end, nobody came."))
+        assertEquals("had to" to "x", shown("have to do sth", "You had [[to]] go to bed."))
+        assertEquals("looked at" to "x", shown("look at", "She looked [[at]] him."))
+        assertEquals("stressed about" to "x", shown("stressed about sth", "Are you [[stressed]] about work?"))
+        assertEquals("a phrase that is not in the text stays in its dictionary form", "make up one's mind" to "base", shown("make up one's mind", "He [[decided]]."))
+    }
+
+    @Test
+    fun `the part of speech is always written in the same way`() = runBlocking {
+        fun kind(sentence: String, part: String, form: String, base: String, basePart: String, languages: LanguagePair = pair): WordKind? {
+            val answer = JSONObject().put("part_of_speech", part).put("part_of_speech_name", "Rzeczownik").put("form", form).put("form_name", "Forma")
+                .put("base", base).put("base_part_of_speech", basePart).put("base_part_of_speech_name", "Czasownik").put("base_translation", "перевод")
+            return ComputerAiService.parseKind(answer.toString(), sentence.substringAfter("[[").substringBefore("]]"), sentence.replace(Regex("[\\[\\]]"), ""), languages)
+        }
+        assertEquals(
+            WordKind("altering", "прилагательное", within = "life-altering", base = BaseForm("to alter", "глагол", "перевод")),
+            kind("A life-[[altering]] decision.", "adjective", "present participle", "alter", "verb"),
+        )
+        assertEquals(
+            WordKind("united", "глагол", "прошедшее время", base = BaseForm("to unite", "глагол", "перевод")),
+            kind("They [[united]] the lands.", "verb", "past tense", "to unite", "verb"),
+        )
+        assertEquals(WordKind("to unite", "глагол"), kind("Readers [[unite]] here.", "verb", "base form", "unite", "verb"))
+        // The model may keep the word as an entry of its own; then only what it is here counts.
+        assertEquals(WordKind("united", "прилагательное"), kind("A [[united]] land.", "adjective", "past participle", "united", "verb"))
+        assertEquals(WordKind("must", "модальный глагол"), kind("You [[must]] go.", "verb", "base form", "must", "verb"))
+        assertEquals(
+            WordKind("could", "модальный глагол", "прошедшее время", base = BaseForm("can", "модальный глагол", "перевод")),
+            kind("He [[could]] go.", "modal verb", "past tense", "can", "verb"),
+        )
+        assertEquals(
+            WordKind("ging", "глагол", "прошедшее время", base = BaseForm("gehen", "глагол", "перевод")),
+            kind("Er [[ging]].", "verb", "past tense", "gehen", "verb", LanguagePair(Language("de"), Language("ru"))),
+        )
+        assertEquals(
+            WordKind("cats", "rzeczownik", "forma", base = BaseForm("cat", "czasownik", "перевод")),
+            kind("The [[cats]].", "noun", "plural", "cat", "noun", LanguagePair(Language("en"), Language("pl"))),
+        )
+        assertNull(ComputerAiService.parseKind("no idea", "a", "a", pair))
+        answer("""{"part_of_speech":"verb","form":"base form","base":"unite","base_part_of_speech":"verb"}""")
+        assertEquals(WordKind("to unite", "глагол"), service().wordKind("unite", "Readers unite here.", pair))
+        assertTrue(server.takeRequest().body!!.utf8().contains("Readers [[unite]] here."))
+    }
+
+    private val internet = MockWebServer()
+    private var away: Away? = null
+
+    /** The phone is away from home: [server] is the computer as seen from the internet. */
+    private fun awayService(finder: ComputerFinder): ComputerAiService {
+        computer = Computer("127.0.0.1:1", "gemma")
+        away = Away("http://127.0.0.1:${server.port}", "secret")
+        return ComputerAiService({ computer }, onMoved = { computer = it }, finder, away = { away }, onAway = { away = it })
+    }
+    private val strangeWifi = ComputerFinder({ listOf(InetAddress.getByName("127.0.0.1")) }, port = 1)
+    private fun ComputerAiService.ask() = runBlocking { chat(listOf(ChatMessage(true, "Кто?")), page, pair).toList().joinToString("") }
+
+    @Test
+    fun `away from home the question goes over the internet with the key`() {
+        for (finder in listOf(nobody, strangeWifi)) {
+            answer("Джон.")
+            assertEquals("Джон.", awayService(finder).ask())
+            assertEquals("Bearer secret", server.takeRequest().headers["Authorization"])
+        }
+    }
+
+    @Test
+    fun `at home the internet is not used and the key is not sent`() {
+        val known = Computer("127.0.0.1:${server.port}", "gemma")
+        internet.start()
+        answer("Дома.")
+        val service = ComputerAiService(
+            { known }, {}, ComputerFinder({ listOf(InetAddress.getByName("127.0.0.1")) }, port = 1),
+            away = { Away("http://127.0.0.1:${internet.port}", "secret") },
+        )
+        assertEquals("Дома.", service.ask())
+        assertNull(server.takeRequest().headers["Authorization"])
+        assertEquals(0, internet.requestCount)
+        internet.close()
+    }
+
+    @Test
+    fun `the computer is on only when it answers now`() = runBlocking {
+        fun tags() = server.enqueue(MockResponse(body = """{"models":[{"name":"gemma"}]}"""))
+        val distant = awayService(nobody)
+        tags()
+        assertEquals(Presence.AWAY to listOf("gemma"), distant.presence(search = true))
+        assertEquals("Bearer secret", server.takeRequest().headers["Authorization"])
+        server.enqueue(MockResponse(code = 502))
+        assertEquals("the way to it works, but nobody answers", Presence.OFF, distant.presence(search = true).first)
+        away = null
+        assertEquals(Presence.OFF, distant.presence(search = true).first)
+
+        val home = ComputerAiService({ Computer("127.0.0.1:${server.port}", "gemma") }, {}, nobody)
+        tags()
+        assertEquals(Presence.HOME, home.presence(search = false).first)
+        server.close()
+        assertEquals(Presence.OFF, home.presence(search = true).first)
+    }
+
+    @Test
+    fun `the reasons of a refusal over the internet are told apart`() {
+        val service = awayService(nobody)
+        server.enqueue(MockResponse(code = 401))
+        assertEquals(AiException.Reason.KEY_REFUSED, reasonOf { service.ask() })
+        server.enqueue(MockResponse(code = 502))
+        assertEquals(AiException.Reason.COMPUTER_OFF, reasonOf { service.ask() })
+    }
+
+    @Test
+    fun `the key is taken at home, and only with a protected address`() = runBlocking {
+        val service = ComputerAiService(
+            { computer }, {}, nobody, away = { away }, onAway = { away = it }, phoneId = { "phone-1" }, pairPort = server.port,
+        )
+        server.enqueue(MockResponse(code = 403))
+        service.pair("127.0.0.1:11434")
+        server.enqueue(MockResponse(body = """{"address":"http://reader.example.ts.net","key":"k"}"""))
+        service.pair("127.0.0.1:11434")
+        assertNull(away)
+        server.enqueue(MockResponse(body = """{"address":"https://reader.example.ts.net","key":"k"}"""))
+        service.pair("127.0.0.1:11434")
+        assertEquals(Away("https://reader.example.ts.net", "k"), away)
+        val request = server.takeRequest()
+        assertEquals("/pair", request.target)
+        assertEquals("phone-1", request.headers["X-LLB-Phone"])
+    }
+
+    @Test
+    fun `the internet address of the computer is recognised`() {
+        for (it in listOf("reader.example.ts.net", "https://reader.example.ts.net/", " HTTPS://Reader.Example.TS.net:443/x")) {
+            assertTrue(it, ComputerAiService.isInternetAddress(it))
+        }
+        for (it in listOf("192.168.1.20", "192.168.1.20:11434", "pc.local", "ts.net.example.com")) {
+            assertFalse(it, ComputerAiService.isInternetAddress(it))
+        }
+    }
+
+    @Test
+    fun `without wifi there is no home network`() {
+        assertFalse(service(nobody).isInWifi())
+        assertTrue(service(strangeWifi).isInWifi())
     }
 }

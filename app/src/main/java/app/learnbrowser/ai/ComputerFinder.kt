@@ -29,6 +29,9 @@ class ComputerFinder(
         }
     }
 
+    /** The Wi-Fi network the phone is in, by the phone's own addresses. Empty on mobile internet. */
+    fun network(): List<String> = ownAddresses().map { it.hostAddress.orEmpty() }.sorted()
+
     private fun isOpen(host: String): Boolean = try {
         Socket().use { it.connect(InetSocketAddress(host, port), CONNECT_MS) }
         true

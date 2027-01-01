@@ -18,7 +18,8 @@ interface QuickTranslator {
 }
 
 class MlKitTranslator : QuickTranslator {
-    private var current: Pair<LanguagePair, Translator>? = null
+    /** The last ones used come last. A page can need several, and opening one takes time. */
+    private val open = LinkedHashMap<LanguagePair, Translator>()
 
     override suspend fun prepare(languages: LanguagePair) {
         translator(languages).downloadModelIfNeeded().await()
@@ -33,14 +34,16 @@ class MlKitTranslator : QuickTranslator {
 
     @Synchronized
     private fun translator(languages: LanguagePair): Translator {
-        current?.let { (pair, translator) ->
-            if (pair == languages) return translator
-            translator.close()
-        }
+        open.remove(languages)?.let { return it.also { open[languages] = it } }
+        if (open.size >= MAX_OPEN) open.remove(open.keys.first())?.close()
         val options = TranslatorOptions.Builder()
             .setSourceLanguage(requireNotNull(TranslateLanguage.fromLanguageTag(languages.target.code)))
             .setTargetLanguage(requireNotNull(TranslateLanguage.fromLanguageTag(languages.native.code)))
             .build()
-        return Translation.getClient(options).also { current = languages to it }
+        return Translation.getClient(options).also { open[languages] = it }
+    }
+
+    private companion object {
+        const val MAX_OPEN = 3
     }
 }
