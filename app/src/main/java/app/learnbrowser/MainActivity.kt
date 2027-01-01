@@ -24,7 +24,10 @@ class MainActivity : ComponentActivity() {
         InterfaceLanguage(this).apply()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null) open(intent)
+        if (savedInstanceState == null) {
+            model.startsAtHome = true
+            open(intent)
+        }
         setContent {
             AppTheme { App(model, linkToOpen, onLinkOpened = { linkToOpen = null }) }
         }

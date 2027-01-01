@@ -31,12 +31,12 @@ class Settings(context: Context) {
             val list = JSONArray(saved)
             // Before each tab had a mode of its own, there was one for all.
             val forAll = prefs.getBoolean("translate_on_tap", false)
-            return List(list.length()) { list.getJSONObject(it).run { SavedTab(getString("url"), getString("title"), optBoolean("translates", forAll)) } }
+            return List(list.length()) { list.getJSONObject(it).run { SavedTab(getString("url"), getString("title"), optBoolean("translates", forAll), optString("key")) } }
         }
     val currentTab: Int get() = prefs.getInt("current_tab", 0)
 
     fun saveTabs(tabs: List<SavedTab>, current: Int) = prefs.edit {
-        putString("tabs", JSONArray(tabs.map { JSONObject().put("url", it.url).put("title", it.title).put("translates", it.translates) }).toString())
+        putString("tabs", JSONArray(tabs.map { JSONObject().put("url", it.url).put("title", it.title).put("translates", it.translates).put("key", it.key) }).toString())
         putInt("current_tab", current)
     }
 

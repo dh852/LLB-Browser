@@ -304,6 +304,8 @@ class BrowserViewModel(
         }
     }
 
+    /** The app was started anew, and not brought back by the phone after it had closed it to free memory. */
+    var startsAtHome = false
     val savedTabs: List<SavedTab> get() = settings.tabs
     val savedCurrentTab: Int get() = settings.currentTab
 

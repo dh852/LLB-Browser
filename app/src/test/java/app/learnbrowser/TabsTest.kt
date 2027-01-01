@@ -10,7 +10,9 @@ import app.learnbrowser.web.LoadProblem
 import app.learnbrowser.web.PageState
 import app.learnbrowser.web.ReaderWebView
 import app.learnbrowser.web.SavedTab
+import app.learnbrowser.web.TabPictures
 import app.learnbrowser.web.Tabs
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -53,6 +55,34 @@ class TabsTest {
         tabs.show(tabs.all[0])
         assertEquals("https://a.com/", tabs.current.opened)
         assertEquals(0, settings.currentTab)
+    }
+
+    @Test
+    fun `a new start shows the start screen and keeps the old tabs`() {
+        settings.saveTabs(listOf(SavedTab("https://a.com/", "A"), SavedTab("https://b.com/", "B")), 0)
+        fun start() = Tabs(settings.tabs, settings.currentTab, { ReaderWebView(app, SilentListener) }, settings::saveTabs, atHome = true)
+        assertEquals("", start().current.url)
+        val again = start()
+        assertEquals("the empty tab is used again", listOf("https://a.com/", "https://b.com/", ""), again.all.map { it.url })
+        assertSame(again.all.last(), again.current)
+        assertNull(again.all[0].web)
+    }
+
+    @Test
+    fun `pictures of tabs live through a restart`() = runBlocking {
+        val pictures = TabPictures(app)
+        fun start() = Tabs(settings.tabs, settings.currentTab, { ReaderWebView(app, SilentListener) }, settings::saveTabs, pictures)
+        settings.saveTabs(listOf(SavedTab("https://a.com/", "A"), SavedTab("https://b.com/", "B")), 0)
+        val keys = start().all.map { it.key }
+        assertEquals(keys, settings.tabs.map { it.key })
+        keys.forEach { pictures.save(it, Bitmap.createBitmap(40, 30, Bitmap.Config.RGB_565)) }
+        val tabs = start()
+        tabs.loadPictures()
+        assertEquals(listOf(40, 40), tabs.all.map { it.picture?.width })
+        tabs.close(tabs.all[1])
+        assertNull(pictures.load(keys[1]))
+        pictures.keepOnly(emptySet())
+        assertNull(pictures.load(keys[0]))
     }
 
     @Test

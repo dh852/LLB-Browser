@@ -10,11 +10,15 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlin.random.Random
 
-/** What is kept of a tab after the app is closed. An empty [url] is the start screen. */
-data class SavedTab(val url: String, val title: String, val translates: Boolean = false)
+/** What is kept of a tab after the app is closed. An empty [url] is the start screen, [key] is the name of its picture. */
+data class SavedTab(val url: String, val title: String, val translates: Boolean = false, val key: String = "")
 
-class BrowserTab(url: String = "", title: String = "", val isPrivate: Boolean = false, translates: Boolean = false) {
+class BrowserTab(url: String = "", title: String = "", val isPrivate: Boolean = false, translates: Boolean = false, key: String = "") {
+    /** Tells the tab apart from others after a restart too. */
+    internal val key = key.ifEmpty { Random.nextLong().toULong().toString(36) }
+
     /** Tells the tabs apart in lists. */
     val id = nextId++
     var url by mutableStateOf(url)
@@ -60,6 +64,9 @@ class Tabs(
     currentIndex: Int,
     private val createWeb: (BrowserTab) -> ReaderWebView,
     private val save: (List<SavedTab>, Int) -> Unit,
+    private val pictures: TabPictures? = null,
+    /** The app is started anew: the start screen is shown, and the old tabs wait in the list. */
+    atHome: Boolean = false,
 ) {
     val all = mutableStateListOf<BrowserTab>()
     var current: BrowserTab by mutableStateOf(BrowserTab())
@@ -67,8 +74,10 @@ class Tabs(
     private var clock = 0L
 
     init {
-        all += saved.map { BrowserTab(it.url, it.title, translates = it.translates) }.ifEmpty { listOf(current) }
-        show(all[currentIndex.coerceIn(all.indices)])
+        all += saved.map { BrowserTab(it.url, it.title, translates = it.translates, key = it.key) }.ifEmpty { listOf(current) }
+        pictures?.keepOnly(all.map { it.key }.toSet())
+        // Empty tabs must not pile up with every start.
+        show(if (atHome) all.firstOrNull { it.url.isEmpty() } ?: BrowserTab().also { all += it } else all[currentIndex.coerceIn(all.indices)])
     }
 
     /** Opens a tab with this page, or with the start screen. */
@@ -99,6 +108,7 @@ class Tabs(
         if (index < 0) return
         all.removeAt(index)
         retire(tab)
+        pictures?.forget(tab.key)
         if (tab.isPrivate && all.none { it.isPrivate }) Incognito.end()
         if (all.none { !it.isPrivate }) all += BrowserTab()
         if (tab !== current) return changed()
@@ -125,15 +135,33 @@ class Tabs(
     fun changed() {
         val kept = all.filter { !it.isPrivate }
         save(
-            kept.map { SavedTab(it.url, it.title, it.translates) }.ifEmpty { listOf(SavedTab("", "")) },
+            kept.map { SavedTab(it.url, it.title, it.translates, it.key) }.ifEmpty { listOf(SavedTab("", "")) },
             all.take(all.indexOf(current) + 1).count { !it.isPrivate }.minus(1).coerceAtLeast(0),
         )
     }
 
     fun takePicture() {
         val web = current.web ?: return
+        val tab = current
         // The start screen has no picture.
-        current.picture = if (current.url.isEmpty()) null else web.picture() ?: current.picture
+        if (tab.url.isEmpty()) {
+            tab.picture = null
+            pictures?.forget(tab.key)
+            return
+        }
+        // While a page is only being opened, its last picture is better than a white one.
+        val picture = web.picture() ?: return
+        tab.picture = picture
+        if (!tab.isPrivate) pictures?.save(tab.key, picture)
+    }
+
+    /** Brings back the pictures from before the restart. */
+    suspend fun loadPictures() {
+        for (tab in all.toList()) {
+            if (tab.picture != null || tab.url.isEmpty() || tab.isPrivate) continue
+            val picture = pictures?.load(tab.key)
+            if (tab.picture == null) tab.picture = picture
+        }
     }
 
     fun destroy() {

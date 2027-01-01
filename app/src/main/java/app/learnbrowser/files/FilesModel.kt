@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import app.learnbrowser.data.FileOffer
 import app.learnbrowser.data.SavedFile
+import app.learnbrowser.shareChooser
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -321,7 +322,7 @@ class FilesModel(
         send.type = what.map { it.type }.distinct().singleOrNull() ?: "*/*"
         send.clipData = ClipData.newRawUri(null, files[0]).apply { files.drop(1).forEach { addItem(ClipData.Item(it)) } }
         send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        if (!start(Intent.createChooser(send, null))) notice = Notice.NOT_OPENED
+        if (!start(shareChooser(application, send))) notice = Notice.NOT_OPENED
         chosen = null
     }
 

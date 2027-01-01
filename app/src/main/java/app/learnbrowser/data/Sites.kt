@@ -155,7 +155,7 @@ class Sites(
         loadIcons(all.map { hostOf(it.url) })
     }
 
-    private suspend fun loadIcons(hosts: List<String>) {
+    suspend fun loadIcons(hosts: List<String>) {
         for (host in hosts.distinct()) {
             if (host in icons) continue
             val image = withContext(queue) { store.icon(host)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }

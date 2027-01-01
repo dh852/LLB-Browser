@@ -85,6 +85,7 @@ PATCHES = {
         ("import app.learnbrowser.data.KokoroSpeaking\n", ""),
     ],
     "PicturesModel": [
+        ("shareChooser(application, send)", "Intent.createChooser(send, null)"),
         (r"re:application\.getSystemService\(ClipboardManager.*\n", "platform.UIKit.UIPasteboard.generalPasteboard.setImage(platform.UIKit.UIImage(contentsOfFile = file.path))\n"),
         (r"re: *send\.clipData = .*\n", ""),
     ],
@@ -95,6 +96,7 @@ PATCHES = {
         ('Html.fromHtml(html.replace(NOT_TEXT, ""), Html.FROM_HTML_MODE_COMPACT).toString()', 'app.learnbrowser.books.plainText(html.replace(NOT_TEXT, ""))'),
     ],
     "ui/BrowserScreen": [
+        (r"re:(?m)^    LifecycleEventEffect\(.*\n", ""),
         (r"re:(?s)key\(web\) \{ AndroidView\(.*?\n                    \) \}", "if (!isHome && model.player.full == null) key(web) { ViewHost(web.view) }"),
         cut(r"^/\*\* The clock and the other signs", r"^@Composable\ninternal fun BarButton"),
         ("ViewConfiguration.getDoubleTapTimeout()", "300"),
@@ -136,6 +138,8 @@ PATCHES = {
         ("Manifest.permission.POST_NOTIFICATIONS", '""'),
     ],
     "files/FilesModel": [
+        ("shareChooser(application, send)", "Intent.createChooser(send, null)"),
+        ("import app.learnbrowser.shareChooser\n", ""),
         ("Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)", "Intent(Intent.ACTION_VIEW, entry.address)"),
         ("Intent(Intent.ACTION_VIEW).setDataAndType(entry.address, entry.type.ifEmpty { \"*/*\" })", "Intent(Intent.ACTION_VIEW, entry.address)"),
         ("putParcelableArrayListExtra(Intent.EXTRA_STREAM, files)", "putFiles(files)"),

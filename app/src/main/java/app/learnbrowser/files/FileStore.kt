@@ -51,7 +51,11 @@ class FileStore(private val context: Context, val downloads: Downloads = Downloa
         }
     }
 
-    fun cleanUp() = listOf(main, trash, private).forEach { it.cleanUp() }
+    fun cleanUp() {
+        listOf(main, trash, private).forEach { it.cleanUp() }
+        // The app was closed in the middle of copying.
+        File(home, "adding").listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 24 * 3_600_000L }?.forEach { it.delete() }
+    }
 
     /** Takes over what the system has loaded for older versions of the app into a place that nobody sees. */
     fun collect() {
@@ -73,11 +77,14 @@ class FileStore(private val context: Context, val downloads: Downloads = Downloa
     }
 
     /** Puts a copy of a file of the app among the saved ones. */
-    fun add(file: File, name: String, to: Folder) = attempt {
+    fun add(file: File, name: String, to: Folder) = add(name, to) { file.copyTo(it) }
+
+    /** Puts among the saved files what [write] gives. */
+    fun add(name: String, to: Folder, write: (File) -> Unit) = attempt {
         // The original may still be needed, for example in the clipboard.
         val copy = File(File(home, "adding").apply { mkdirs() }, System.nanoTime().toString())
         try {
-            file.copyTo(copy)
+            write(copy)
             if (!receive(copy, name, to)) throw IOException("no place")
         } finally {
             copy.delete()

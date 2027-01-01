@@ -438,6 +438,10 @@
     <string name="find_previous">Previous match</string>
     <string name="find_next">Next match</string>
     <string name="find_close">Close search</string>
+    <string name="save_to_downloads">Save to downloads</string>
+    <string name="saving_shared">Saving…</string>
+    <string name="saved_to_downloads">Saved to the downloads of the browser</string>
+    <string name="saved_many">Files saved to the downloads of the browser: %d</string>
     <string name="copy_word">Copy the word</string>
     <string name="copied">Copied</string>
     <string name="try_saying">Say it and check your pronunciation</string>

@@ -599,7 +599,7 @@ class ReaderWebView(
 
     /** A small picture of the upper part of what is on the screen, or null before the page is shown. */
     fun picture(): Bitmap? {
-        if (width <= 0 || height <= 0) return null
+        if (width <= 0 || height <= 0 || awaited != null) return null
         val scale = PICTURE_WIDTH / width.toFloat()
         val picture = Bitmap.createBitmap(PICTURE_WIDTH, (minOf(height, width * 5 / 4) * scale).toInt().coerceAtLeast(1), Bitmap.Config.RGB_565)
         draw(
@@ -609,7 +609,14 @@ class ReaderWebView(
                 translate(-scrollX.toFloat(), -scrollY.toFloat())
             },
         )
-        return picture
+        return picture.takeUnless { isBlank(it) }
+    }
+
+    /** Nothing is drawn yet. */
+    private fun isBlank(picture: Bitmap): Boolean {
+        val first = picture.getPixel(0, 0)
+        for (x in 0 until picture.width step 7) for (y in 0 until picture.height step 5) if (picture.getPixel(x, y) != first) return false
+        return true
     }
 
     @SuppressLint("ClickableViewAccessibility")

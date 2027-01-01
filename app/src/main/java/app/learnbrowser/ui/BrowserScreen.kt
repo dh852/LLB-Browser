@@ -72,6 +72,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import app.learnbrowser.BrowserViewModel
 import app.learnbrowser.FullScreen
 import app.learnbrowser.R
@@ -94,6 +96,7 @@ import app.learnbrowser.web.PageTranslation
 import app.learnbrowser.web.ReaderWebView
 import app.learnbrowser.web.SiteRequest
 import app.learnbrowser.web.Stopped
+import app.learnbrowser.web.TabPictures
 import app.learnbrowser.web.Tabs
 import app.learnbrowser.web.displayAddress
 import java.net.URLEncoder
@@ -137,12 +140,22 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
         tabs = Tabs(
             model.savedTabs, model.savedCurrentTab,
             createWeb = { tab -> ReaderWebView(context, TabListener(model, scope, tab) { tabs }, model.bookPages, tab.isPrivate, model.ads, { message, isMain, reply -> if (tab === tabs.current) model.player.hear(message, isMain, isLocal = false, reply) }) },
-            save = model::saveTabs,
+            save = model::saveTabs, TabPictures(context), atHome = model.startsAtHome,
         )
+        model.startsAtHome = false
         Incognito.cleanUp()
         tabs
     }
     DisposableEffect(tabs) { onDispose { model.aloud.stop(); tabs.destroy() } }
+    // The app can be closed while it is not on the screen, without a word.
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { tabs.takePicture() }
+    LaunchedEffect(tabsOpen) {
+        if (!tabsOpen) return@LaunchedEffect
+        tabs.loadPictures()
+        val bare = tabs.all.filter { it.icon == null && !it.isPrivate && it.url.startsWith("http") }
+        model.sites.loadIcons(bare.map { SiteStore.hostOf(it.url) })
+        bare.forEach { if (it.icon == null) it.icon = model.sites.icons[SiteStore.hostOf(it.url)] }
+    }
     val tab = tabs.current
     val web = tab.web ?: return
     val url = tab.url

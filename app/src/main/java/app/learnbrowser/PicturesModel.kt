@@ -82,6 +82,6 @@ class PicturesModel(
         val send = Intent(Intent.ACTION_SEND).setType(Entry.typeOf(file.name)).putExtra(Intent.EXTRA_STREAM, address)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         send.clipData = ClipData.newRawUri(null, address)
-        application.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        application.startActivity(shareChooser(application, send).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }

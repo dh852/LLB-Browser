@@ -10,13 +10,13 @@ NS = "{http://schemas.android.com/apk/res/android}"
 
 # These touch the phone itself and are written anew in src/iosMain/kotlin/app.
 OWN = """
-MainActivity LearnBrowserApp
+MainActivity LearnBrowserApp ShareActivity
 ai/ComputerFinder
 aloud/AloudService aloud/Speaker
 data/PhoneEar data/InterfaceLanguage data/LetterSounds data/Pronunciation
 files/DownloadNews files/DownloadService
 ui/GuideScreen ui/SiteRequestDialog
-web/DoubleTap web/GoogleTranslate web/Incognito web/MediaServer web/PagePlayer web/PageSearch
+web/DoubleTap web/GoogleTranslate web/Incognito web/MediaServer web/PagePlayer web/PageSearch web/TabPictures
 """.split()
 
 exec(open(os.path.join(here, "patches.py"), encoding="utf-8").read())

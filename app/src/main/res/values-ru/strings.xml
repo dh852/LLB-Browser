@@ -441,6 +441,10 @@
     <string name="find_previous">Предыдущее совпадение</string>
     <string name="find_next">Следующее совпадение</string>
     <string name="find_close">Закрыть поиск</string>
+    <string name="save_to_downloads">Сохранить в загрузки</string>
+    <string name="saving_shared">Сохраняю…</string>
+    <string name="saved_to_downloads">Сохранено в загрузки браузера</string>
+    <string name="saved_many">Сохранено файлов в загрузки браузера: %d</string>
     <string name="copy_word">Скопировать слово или фразу</string>
     <string name="copied">Скопировано</string>
     <string name="try_saying">Произнести и проверить произношение</string>

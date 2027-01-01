@@ -2,6 +2,7 @@ package app.learnbrowser
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.os.Bundle
 import android.os.Looper
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
@@ -95,7 +96,9 @@ class BackTest {
     @Test
     fun `back from the first page leads to the start screen and then out`() {
         settings.saveTabs(listOf(SavedTab("https://a.com/", "A")), 0)
-        val activity = launch()
+        // The phone had closed the app to free memory, so the reader comes back to the page.
+        val activity = Robolectric.buildActivity(MainActivity::class.java).setup(Bundle()).get().also { idle() }
+        assertEquals("https://a.com/", settings.tabs.single().url)
         activity.pressBack()
         assertFalse(activity.isFinishing)
         assertEquals("", settings.tabs.single().url)
