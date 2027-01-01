@@ -101,7 +101,8 @@ class NaturalVoice(
     private val isReady: () -> Boolean,
     private val phone: Voice,
     private val start: () -> Speaking,
-    private val play: (Speech) -> Unit = SpeechPlayer()::play,
+    private val player: SpeechPlayer = SpeechPlayer(),
+    private val play: (Speech) -> Unit = player::play,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1)),
     private val saved: SoundCache? = null,
     /** Phones with little memory start the voice only when a word is looked up. */
@@ -141,6 +142,12 @@ class NaturalVoice(
         saying?.cancel()
         making = null
         phone.forget()
+    }
+
+    override fun stop() {
+        forget()
+        player.stop()
+        phone.stop()
     }
 
     override fun warmUp(language: Language) {
@@ -210,7 +217,7 @@ class NaturalVoice(
             // It takes a lot of memory, which the pages need more.
             resting = scope.launch {
                 delay(REST_AFTER_MS)
-                stop()
+                rest()
             }
         }
     }
@@ -220,14 +227,14 @@ class NaturalVoice(
         return null
     }
 
-    private fun stop() {
+    private fun rest() {
         speaking?.close()
         speaking = null
     }
 
     override fun close() {
         phone.close()
-        scope.launch { stop() }.invokeOnCompletion { scope.cancel() }
+        scope.launch { rest() }.invokeOnCompletion { scope.cancel() }
     }
 
     private companion object {
@@ -252,7 +259,7 @@ class SamplePlayer(private val context: Context) {
     }
 }
 
-internal class SpeechPlayer {
+class SpeechPlayer {
     private var track: AudioTrack? = null
 
     fun stop() {

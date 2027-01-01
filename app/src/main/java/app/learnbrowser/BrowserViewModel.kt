@@ -28,12 +28,15 @@ import app.learnbrowser.books.Book
 import app.learnbrowser.books.BookException
 import app.learnbrowser.books.BookPages
 import app.learnbrowser.books.BookStore
+import app.learnbrowser.data.Ear
 import app.learnbrowser.data.FileOffer
+import app.learnbrowser.data.Grade
 import app.learnbrowser.data.KokoroSpeaking
 import app.learnbrowser.data.Language
 import app.learnbrowser.data.MlKitTranslator
 import app.learnbrowser.data.NaturalVoice
 import app.learnbrowser.data.PackState
+import app.learnbrowser.data.PhoneEar
 import app.learnbrowser.data.PhoneVoice
 import app.learnbrowser.data.QuickTranslator
 import app.learnbrowser.data.Recall
@@ -106,6 +109,9 @@ data class Review(val left: List<SavedWord>, val total: Int, val isOpen: Boolean
 
 data class Answer(val text: String = "", val running: Boolean = true, val error: AiException.Reason? = null)
 
+/** What the circle beside the microphone shows. */
+enum class Trying { NOTHING, LISTENING, CHECKING, GOOD, FAIR, POOR, SILENCE, BROKEN, FORBIDDEN }
+
 /** [talk] is the finished explanation and the questions about it; [answer] is being written or has failed. */
 data class Explanation(
     val phrase: String,
@@ -135,6 +141,7 @@ class BrowserViewModel(
     private val aloudPack: VoicePack = VoicePack(application, VoicePack.ALOUD),
     private val computerVoice: ComputerVoice? = null,
     private val worldVoice: ComputerVoice? = null,
+    private val ear: Ear? = null,
     /** Its own one: a page in a third language must not take the packs away from the words. */
     private val pageTranslator: QuickTranslator = translator,
     val bookPages: BookPages = BookPages(application, BookStore(application)),
@@ -159,6 +166,7 @@ class BrowserViewModel(
         application, settings, WordStore(application), MlKitTranslator(), ai = computers, computers = computers,
         voice = NaturalVoice(application, settings, pack, computerVoice), voicePack = pack, computerVoice = computerVoice,
         worldVoice = ComputerVoice(settings::computer, settings::away, settings::phoneId, path = ComputerVoice.WORLD),
+        ear = PhoneEar(application),
         pageTranslator = MlKitTranslator(),
     )
 
@@ -587,6 +595,8 @@ class BrowserViewModel(
     val making: String? get() = voice.making
 
     fun say(text: String) {
+        // The microphone would hear it.
+        if (trying == Trying.LISTENING) stopTrying()
         languages?.let { voice.say(text, it.target) }
     }
 
@@ -676,8 +686,48 @@ class BrowserViewModel(
         books = books - book
     }
 
+    /** How the reader said the phrase of the explanation. */
+    var trying by mutableStateOf(Trying.NOTHING)
+        private set
+    private var tryJob: Job? = null
+    private var isSaidEnough = false
+    val canTry get() = explanation?.let { it.isShort && languages?.let { pair -> ear?.canCheck(it.phrase, pair.target) } == true } == true
+
+    /** Starts to listen; the second press ends it before the silence does. */
+    fun trySaying(mayListen: Boolean) {
+        val ear = ear ?: return
+        val phrase = explanation?.phrase ?: return
+        if (trying == Trying.LISTENING) { isSaidEnough = true; return }
+        if (trying == Trying.CHECKING) return
+        if (!mayListen) { trying = Trying.FORBIDDEN; return }
+        // The microphone must not hear how the app says the word.
+        voice.stop()
+        isSaidEnough = false
+        trying = Trying.LISTENING
+        tryJob = viewModelScope.launch {
+            val grade = try {
+                ear.check(phrase, { isSaidEnough }) { trying = Trying.CHECKING }
+            } catch (_: IOException) {
+                trying = Trying.BROKEN
+                return@launch
+            }
+            trying = when (grade) {
+                Grade.GOOD -> Trying.GOOD
+                Grade.FAIR -> Trying.FAIR
+                Grade.POOR -> Trying.POOR
+                null -> Trying.SILENCE
+            }
+        }
+    }
+
+    private fun stopTrying() {
+        tryJob?.cancel()
+        trying = Trying.NOTHING
+    }
+
     fun explain(phrase: String, sentence: String, page: PageContext) {
         closePopup()
+        stopTrying()
         explanation = Explanation(phrase, sentence, page).also {
             if (it.isShort) languages?.let { pair -> voice.prepare(phrase, pair.target) }
         }
@@ -719,6 +769,8 @@ class BrowserViewModel(
 
     fun closeExplanation() {
         explainJob?.cancel()
+        stopTrying()
+        ear?.rest()
         explanation = null
     }
 

@@ -13,7 +13,7 @@ OWN = """
 MainActivity LearnBrowserApp
 ai/ComputerFinder
 aloud/AloudService aloud/Speaker
-data/InterfaceLanguage data/LetterSounds data/Pronunciation
+data/PhoneEar data/InterfaceLanguage data/LetterSounds data/Pronunciation
 files/DownloadNews files/DownloadService
 ui/GuideScreen ui/SiteRequestDialog
 web/DoubleTap web/GoogleTranslate web/Incognito web/MediaServer web/PagePlayer

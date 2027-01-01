@@ -177,7 +177,7 @@ class SamplePlayer(private val context: Context) {
     }
 }
 
-internal class SpeechPlayer {
+class SpeechPlayer {
     private var player: AVAudioPlayer? = null
 
     fun stop() {

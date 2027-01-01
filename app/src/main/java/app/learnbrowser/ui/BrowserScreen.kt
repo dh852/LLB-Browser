@@ -447,7 +447,7 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
     model.fileOffer?.let { FileOfferSheet(it, model.files, model::decideOnFile) }
     model.explanation?.let {
         ExplanationSheet(
-            it, model::closeExplanation, onSay = model::say, onAsk = model::askAboutExplanation, onRetry = model::continueExplanation,
+            it, model.trying, model::trySaying.takeIf { model.canTry }, model::closeExplanation, onSay = model::say, onAsk = model::askAboutExplanation, onRetry = model::continueExplanation,
             onOpenSettings = { model.closeExplanation(); model.openSettings(Screen.SETTINGS_AI) },
         )
     }

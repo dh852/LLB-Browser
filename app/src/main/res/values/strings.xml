@@ -434,4 +434,14 @@
     <string name="subtitles_automatic">automatic</string>
     <string name="subtitles_note">Subtitles come from the site if it has them. Tap a word in them to pause the video and see its translation.</string>
     <string name="open_elsewhere">Open in another app</string>
+    <string name="try_saying">Say it and check your pronunciation</string>
+    <string name="try_stop">Stop listening</string>
+    <string name="try_listening">Listening…</string>
+    <string name="try_checking">Checking…</string>
+    <string name="try_good">Good pronunciation</string>
+    <string name="try_fair">Understandable, but not perfect</string>
+    <string name="try_poor">It sounds wrong</string>
+    <string name="try_silence">I did not hear anything. Tap the microphone and say it louder.</string>
+    <string name="try_broken">The microphone does not work. Another app may be using it.</string>
+    <string name="try_forbidden">Allow the microphone for this app in the phone settings.</string>
 </resources>

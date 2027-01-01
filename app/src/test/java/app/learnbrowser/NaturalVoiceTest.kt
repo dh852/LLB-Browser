@@ -45,7 +45,7 @@ class NaturalVoiceTest {
         override fun close() { log += "closed" }
     }
     private fun voice(saved: SoundCache? = null, start: () -> Speaking = { engine }) =
-        NaturalVoice({ speaker }, { ready }, phone, start, play = { log += "play" }, scope, saved)
+        NaturalVoice({ speaker }, { ready }, phone, start, play = { log += "play" }, scope = scope, saved = saved)
 
     @Before fun before() = Dispatchers.setMain(StandardTestDispatcher(scope.testScheduler))
     @After fun after() = Dispatchers.resetMain()

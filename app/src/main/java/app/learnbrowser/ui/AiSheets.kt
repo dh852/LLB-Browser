@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import app.learnbrowser.Answer
 import app.learnbrowser.Explanation
 import app.learnbrowser.R
+import app.learnbrowser.Trying
 import app.learnbrowser.ai.AiException
 import app.learnbrowser.ai.ChatMessage
 import app.learnbrowser.ai.WordKind
@@ -53,23 +54,32 @@ import app.learnbrowser.ai.WordKind
 @Composable
 fun ExplanationSheet(
     explanation: Explanation,
+    trying: Trying,
+    /** Null when the app cannot check how this phrase is said. */
+    onTry: ((Boolean) -> Unit)?,
     onClose: () -> Unit,
     onSay: (String) -> Unit,
     onAsk: (String) -> Unit,
     onRetry: () -> Unit,
     onOpenSettings: () -> Unit,
 ) = ModalBottomSheet(onClose, Modifier.statusBarsPadding(), sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-    ExplanationContent(explanation, onSay, onAsk, onRetry, onOpenSettings)
+    ExplanationContent(explanation, trying, onTry, onSay, onAsk, onRetry, onOpenSettings)
 }
 
 @Composable
 fun ExplanationContent(
-    explanation: Explanation, onSay: (String) -> Unit, onAsk: (String) -> Unit, onRetry: () -> Unit, onOpenSettings: () -> Unit,
+    explanation: Explanation, trying: Trying, onTry: ((Boolean) -> Unit)?, onSay: (String) -> Unit, onAsk: (String) -> Unit, onRetry: () -> Unit, onOpenSettings: () -> Unit,
 ) =
     Column(Modifier.imePadding().padding(horizontal = 24.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(explanation.phrase, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge)
-            SayButton(explanation.phrase, onSay)
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Text(explanation.phrase, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge)
+                SayButton(explanation.phrase, onSay)
+            }
+            if (onTry != null) TryButton(trying, onTry)
+        }
+        tryingNote(trying)?.let {
+            Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         explanation.kind?.let { KindOfWord(it) }
         Conversation(

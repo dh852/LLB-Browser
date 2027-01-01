@@ -79,6 +79,8 @@ PATCHES = {
     ],
     "BrowserViewModel": [
         (r"re:(?s)val name = runCatching \{.*?\}\.getOrNull\(\)", "val name = uri.lastPathSegment"),
+        ("ear = PhoneEar(application)", "ear = null"),
+        ("import app.learnbrowser.data.PhoneEar\n", ""),
         ("NaturalVoice(application, settings, pack, computerVoice)", "app.learnbrowser.data.naturalVoice(application, settings, pack, computerVoice)"),
         ("import app.learnbrowser.data.KokoroSpeaking\n", ""),
     ],

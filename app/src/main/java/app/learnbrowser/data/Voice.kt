@@ -14,6 +14,9 @@ interface Voice {
     /** What is not heard yet is not needed any more. */
     fun forget() = Unit
 
+    /** Nothing may be heard now: the microphone is on. */
+    fun stop() = forget()
+
     /** The text that was asked for and is not heard yet. Can be observed by the screen. */
     val making: String? get() = null
 
@@ -44,6 +47,11 @@ class PhoneVoice(private val context: Context) : Voice {
 
     override fun forget() {
         waiting = null
+    }
+
+    override fun stop() {
+        forget()
+        engine?.stop()
     }
 
     private fun started(status: Int) {

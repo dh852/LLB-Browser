@@ -32,6 +32,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import app.learnbrowser.data.Ear
+import app.learnbrowser.data.Grade
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -83,12 +85,13 @@ class BrowserViewModelTest {
     private val said = mutableListOf<String>()
     private val voice = object : Voice {
         override fun say(text: String, language: Language, isAsked: Boolean) { said += "${language.code} $text" + if (isAsked) "" else " (by itself)" }
+        override fun stop() { said += "stop" }
         override fun close() = Unit
     }
     private var day = 20_000L
 
-    private fun model(ai: AiService = this.ai) = BrowserViewModel(
-        app, Settings(app), WordStore(app), translator, ai, computers = null, voice, today = { day }, io = Dispatchers.Main,
+    private fun model(ai: AiService = this.ai, ear: Ear? = null) = BrowserViewModel(
+        app, Settings(app), WordStore(app), translator, ai, computers = null, voice, ear = ear, today = { day }, io = Dispatchers.Main,
     )
     private fun ready() = model().apply { chooseLanguages(Language("en"), Language("ru")) }
 
@@ -276,6 +279,36 @@ class BrowserViewModelTest {
         assertEquals("have to" to "быть должным", model.savedWords.single().let { it.title to it.translation })
         model.say(model.savedWords.single().title)
         assertEquals("the word at the tap, the rest at the button", listOf("en to (by itself)", "en have to"), said)
+    }
+
+    @Test
+    fun `the microphone listens to the phrase of the explanation and shows a grade`() {
+        var answer = CompletableDeferred<Grade?>()
+        val ear = object : Ear {
+            override fun canCheck(phrase: String, language: Language) = language.code == "en"
+            override suspend fun check(phrase: String, isEnough: () -> Boolean, onHeard: () -> Unit): Grade? = answer.await().also { said += "checked $phrase ${isEnough()}" }
+        }
+        val model = model(ear = ear).apply { chooseLanguages(Language("en"), Language("ru")) }
+        assertFalse(model.canTry)
+        model.explain("compassion", "With compassion.", page)
+        assertTrue(model.canTry)
+        model.trySaying(mayListen = false)
+        assertEquals(Trying.FORBIDDEN, model.trying)
+        model.trySaying(mayListen = true)
+        assertEquals(Trying.LISTENING, model.trying)
+        model.trySaying(mayListen = true)
+        answer.complete(Grade.FAIR)
+        assertEquals(Trying.FAIR, model.trying)
+        assertEquals("the app is silent while it listens", listOf("stop", "checked compassion true"), said)
+        answer = CompletableDeferred()
+        model.trySaying(mayListen = true)
+        model.say("compassion")
+        assertEquals("its own voice is not graded", Trying.NOTHING, model.trying)
+        model.trySaying(mayListen = true)
+        answer.complete(null)
+        assertEquals(Trying.SILENCE, model.trying)
+        model.closeExplanation()
+        assertEquals(Trying.NOTHING, model.trying)
     }
 
     private fun BrowserViewModel.learn(vararg words: String) = words.forEach {

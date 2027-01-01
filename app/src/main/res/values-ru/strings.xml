@@ -437,4 +437,14 @@
     <string name="subtitles_automatic">автоматические</string>
     <string name="subtitles_note">Субтитры берутся с сайта, если они там есть. Нажмите на слово в субтитрах, чтобы остановить видео и увидеть перевод.</string>
     <string name="open_elsewhere">Открыть в другом приложении</string>
+    <string name="try_saying">Произнести и проверить произношение</string>
+    <string name="try_stop">Закончить запись</string>
+    <string name="try_listening">Слушаю…</string>
+    <string name="try_checking">Проверяю…</string>
+    <string name="try_good">Хорошее произношение</string>
+    <string name="try_fair">Понять можно, но не идеально</string>
+    <string name="try_poor">Произнесено неправильно</string>
+    <string name="try_silence">Ничего не слышно. Нажмите на микрофон и скажите громче.</string>
+    <string name="try_broken">Микрофон не работает. Возможно, его занимает другое приложение.</string>
+    <string name="try_forbidden">Разрешите приложению микрофон в настройках телефона.</string>
 </resources>
