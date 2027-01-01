@@ -256,9 +256,12 @@ fun SuggestionList(typed: String, all: List<Suggestion>, onFill: (String) -> Uni
         }
     }
 
+fun copyText(context: Context, text: String) {
+    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(null, text))
+}
+
 private fun copyLink(context: Context, url: String) {
-    val clipboard = context.getSystemService(ClipboardManager::class.java)
-    clipboard.setPrimaryClip(ClipData.newPlainText(null, url))
+    copyText(context, url)
     // Newer versions of Android show what was copied themselves.
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
         Toast.makeText(context, R.string.link_copied, Toast.LENGTH_SHORT).show()

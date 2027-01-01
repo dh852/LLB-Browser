@@ -82,31 +82,64 @@ object SoundMatch {
 
 /** Cuts a word out of what the microphone gives. */
 class SpeechCut(private val rate: Int) {
-    private var floor = Float.MAX_VALUE
-    private var spoken = 0
-    private var quiet = 0
-    private var all = 0
+    private val loudness = ArrayList<Float>()
+
+    /** The first and the last loud piece. */
+    private var word: IntRange? = null
 
     /** True when the word is over, or when nobody says anything for too long. */
-    val isOver get() = if (hasSpeech) quiet > rate * 8 / 10 || all > rate * 10 else all > rate * 5
-    val hasSpeech get() = spoken > rate * 12 / 100
+    val isOver get() = word?.let { loudness.size - 1 - it.last > PAUSE || loudness.size >= LONGEST } ?: (loudness.size >= PATIENCE)
+    val hasSpeech get() = word != null
 
-    /** Takes about 50 ms of sound. */
+    /** The microphone is switched off for the app: a real one always has some noise. */
+    val isDead get() = loudness.size >= 10 && loudness.all { it == 0f }
+
+    /** Takes 50 ms of sound. */
     fun add(piece: FloatArray, count: Int) {
         if (count == 0) return
         var sum = 0.0
         for (i in 0 until count) sum += piece[i] * piece[i]
-        val loudness = kotlin.math.sqrt(sum / count).toFloat()
-        all += count
-        // The first moments of a recording can be empty.
-        if (loudness > 0f) floor = minOf(floor * 1.02f, loudness)
-        if (loudness > maxOf(0.006f, 3.5f * floor)) {
-            spoken += count
-            quiet = 0
-        } else {
-            quiet += count
+        loudness += kotlin.math.sqrt(sum / count).toFloat()
+        word = find()
+    }
+
+    /**
+     * Looks at the whole recording every time. A word said at once after the press has no silence before it to compare
+     * with, only after it. The level says little: many phones give a word said at arm's length as 0.003 of the loudest sound.
+     */
+    private fun find(): IntRange? {
+        val sorted = loudness.filter { it > 0f }.sorted()
+        if (sorted.isEmpty()) return null
+        val limit = maxOf(FAINT, 2.5f * sorted[sorted.size / 6])
+        var first = -1
+        var last = -1
+        var loud = 0
+        loudness.forEachIndexed { i, level ->
+            if (level <= limit) return@forEachIndexed
             // A click of the button is not the beginning of a word.
-            if (!hasSpeech && quiet > rate / 4) spoken = 0
+            if (first < 0 || loud < SHORTEST && i - last > GAP) { first = i; loud = 0 }
+            loud++
+            last = i
         }
+        return if (loud >= SHORTEST) first..last else null
+    }
+
+    /** The word with a little of the silence around it: a knock somewhere else must not make it quieter. */
+    fun cut(whole: FloatArray): FloatArray {
+        val found = word ?: return FloatArray(0)
+        val piece = rate / 20
+        return whole.copyOfRange(((found.first - 5) * piece).coerceIn(0, whole.size), ((found.last + 7) * piece).coerceIn(0, whole.size))
+    }
+
+    override fun toString() = "recorded ${loudness.size} pieces, loudest ${loudness.maxOrNull()}, word $word"
+
+    /** All in pieces of 50 ms. */
+    private companion object {
+        const val PAUSE = 16
+        const val LONGEST = 200
+        const val PATIENCE = 100
+        const val SHORTEST = 2
+        const val GAP = 6
+        const val FAINT = 0.0005f
     }
 }

@@ -61,7 +61,7 @@ class PhoneEar(private val context: Context) : Ear {
     private suspend fun record(isEnough: () -> Boolean): FloatArray? = withContext(Dispatchers.IO) {
         val size = maxOf(AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), RATE)
         val recorder = try {
-            AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size)
+            AudioRecord(MediaRecorder.AudioSource.MIC, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size)
         } catch (e: IllegalArgumentException) {
             throw IOException(e)
         }
@@ -74,16 +74,19 @@ class PhoneEar(private val context: Context) : Ear {
             val all = ArrayList<FloatArray>()
             while (!cut.isOver && !isEnough()) {
                 ensureActive()
+                // Waits until the whole piece is there.
                 val count = recorder.read(raw, 0, raw.size)
                 if (count <= 0) throw IOException("Microphone: $count")
                 for (i in 0 until count) piece[i] = raw[i] / 32768f
                 cut.add(piece, count)
                 all += piece.copyOf(count)
             }
-            if (!cut.hasSpeech) return@withContext null
+            Log.i("Ear", "$cut")
+            if (cut.isDead) throw IOException("The microphone gives nothing")
             val whole = FloatArray(all.sumOf { it.size })
             all.fold(0) { at, part -> part.copyInto(whole, at); at + part.size }
-            whole
+            // Stopped by hand right after the word, there is no silence to compare it with. The model hears nothing in mere noise.
+            if (cut.hasSpeech) cut.cut(whole) else if (isEnough()) whole else null
         } catch (e: IllegalStateException) {
             throw IOException(e)
         } finally {
@@ -94,13 +97,21 @@ class PhoneEar(private val context: Context) : Ear {
     /** Null when there is nothing but noise. */
     internal fun grade(phrase: String, sound: FloatArray): Grade? {
         val expected = soundsOf(phrase)
-        // Very short words, such as "up", can be lost at first.
-        val heard = hear(start(), expected, sound).ifEmpty {
-            val careful = open(attention = 3f)
-            try { hear(careful, expected, sound) } finally { careful.release() }
-        }
-        Log.i("Ear", "$expected heard $heard")
-        return if (heard.isEmpty()) null else SoundMatch.grade(expected, heard)
+        fun listen(ear: OnlineRecognizer, help: Float, before: Int) =
+            hear(ear, expected, sound, help, before).also { Log.i("Ear", "$expected heard $it") }.ifEmpty { null }?.let { SoundMatch.grade(expected, it) }
+        // The ear is small and can mishear a short word even from a native speaker, and hears it right from another moment.
+        // So a word is wrong only when every attempt says so. A really different word is not accepted with any help.
+        val first = listen(start(), 0.8f, RATE / 4)
+        if (first == Grade.GOOD) return first
+        val second = listen(start(), 1.5f, RATE / 3)
+        if (second == Grade.GOOD) return second
+        if (first == Grade.FAIR || second == Grade.FAIR) return Grade.FAIR
+        val third = listen(start(), 2.5f, RATE / 4)
+        if (third != null && third != Grade.POOR) return Grade.FAIR
+        if (first != null || second != null || third != null) return Grade.POOR
+        // Nothing at all: it takes the word for silence. What it hears now is a guess, too weak to blame the reader.
+        val careful = open(attention = 3f)
+        return try { listen(careful, 0.8f, RATE / 4) } finally { careful.release() }.takeIf { it != Grade.POOR }
     }
 
     private fun start() = recognizer ?: open(attention = 1f).also { recognizer = it }
@@ -116,15 +127,19 @@ class PhoneEar(private val context: Context) : Ear {
                 modelingUnit = "cjkchar",
             ),
             // A doubtful sound is taken for the right one: a fair word must not be scolded because of a bad microphone.
-            decodingMethod = "modified_beam_search", maxActivePaths = 8, hotwordsScore = 0.8f, blankPenalty = attention, enableEndpoint = false,
+            decodingMethod = "modified_beam_search", maxActivePaths = 8, blankPenalty = attention, enableEndpoint = false,
         ),
     )
 
-    private fun hear(recognizer: OnlineRecognizer, expected: List<List<String>>, sound: FloatArray): List<String> {
+    /**
+     * @param help how willingly it takes a doubtful sound for the right one
+     * @param before silence before the word: it moves the borders of the pieces in which the model listens
+     */
+    private fun hear(recognizer: OnlineRecognizer, expected: List<List<String>>, sound: FloatArray, help: Float, before: Int): List<String> {
         val loudest = sound.maxOf { abs(it) }.coerceAtLeast(0.001f)
-        val stream = recognizer.createStream(expected.joinToString("/") { it.joinToString(" ") })
+        val stream = recognizer.createStream(expected.joinToString("/") { "${it.joinToString(" ")} :$help" })
         try {
-            stream.acceptWaveform(FloatArray(RATE / 4), RATE)
+            stream.acceptWaveform(FloatArray(before), RATE)
             stream.acceptWaveform(FloatArray(sound.size) { sound[it] / loudest * 0.4f }, RATE)
             stream.acceptWaveform(FloatArray(RATE / 2), RATE)
             stream.inputFinished()

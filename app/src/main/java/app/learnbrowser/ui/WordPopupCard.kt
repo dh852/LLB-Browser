@@ -20,12 +20,18 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -41,6 +47,7 @@ import app.learnbrowser.Trying
 import app.learnbrowser.WordPopup
 import app.learnbrowser.data.WordStatus
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 internal val CardFill = Color(0xFF2B2D31)
 private val CardBorder = Color(0xFF45484F)
@@ -53,7 +60,7 @@ private val LearningColor = Color(0xFFF5A524)
 fun WordPopupCard(
     popup: WordPopup, trying: Trying, onTry: ((Boolean) -> Unit)?, onMark: (WordStatus) -> Unit, onSay: (String) -> Unit, onExplain: () -> Unit,
 ) {
-    Layout(content = { CardWithMicrophone(popup, trying, onTry, onMark, onSay, onExplain) }, modifier = Modifier.fillMaxSize()) { measurables, bounds ->
+    Layout(content = { CardWithCorners(popup, trying, onTry, onMark, onSay, onExplain) }, modifier = Modifier.fillMaxSize()) { measurables, bounds ->
         val margin = 8.dp.roundToPx()
         val card = measurables.single().measure(
             bounds.copy(minWidth = 0, minHeight = 0, maxWidth = (bounds.maxWidth - 2 * margin).coerceAtLeast(0)),
@@ -66,17 +73,18 @@ fun WordPopupCard(
     }
 }
 
-/** The microphone stands in the corner, so that the row of buttons stays as it is. */
+/** Copying and the microphone stand in the corners, so that the row of buttons stays as it is. */
 @Composable
-private fun CardWithMicrophone(
+private fun CardWithCorners(
     popup: WordPopup, trying: Trying, onTry: ((Boolean) -> Unit)?, onMark: (WordStatus) -> Unit, onSay: (String) -> Unit, onExplain: () -> Unit,
 ) = Box {
-    CardContent(popup, trying, onTry != null, onMark, onSay, onExplain)
+    CardContent(popup, trying, onMark, onSay, onExplain)
+    CopyButton(popup.title, Modifier.align(Alignment.TopStart))
     if (onTry != null) TryRing(trying, onTry, Modifier.align(Alignment.TopEnd))
 }
 
 @Composable
-private fun CardContent(popup: WordPopup, trying: Trying, hasMicrophone: Boolean, onMark: (WordStatus) -> Unit, onSay: (String) -> Unit, onExplain: () -> Unit) {
+private fun CardContent(popup: WordPopup, trying: Trying, onMark: (WordStatus) -> Unit, onSay: (String) -> Unit, onExplain: () -> Unit) {
     val shape = RoundedCornerShape(10.dp)
     Column(
         Modifier
@@ -90,7 +98,7 @@ private fun CardContent(popup: WordPopup, trying: Trying, hasMicrophone: Boolean
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            popup.title, Modifier.padding(horizontal = if (hasMicrophone) 30.dp else 0.dp), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, textAlign = TextAlign.Center,
+            popup.title, Modifier.padding(horizontal = 30.dp), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, textAlign = TextAlign.Center,
             maxLines = 3, overflow = TextOverflow.Ellipsis,
         )
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -138,6 +146,22 @@ private fun CardContent(popup: WordPopup, trying: Trying, hasMicrophone: Boolean
             CardButton(selected = false, onClick = { onSay(popup.title) }) { SayIcon(popup.title, Color.White) }
             CardButton(R.drawable.ic_sparkle, R.string.explain, Color(0xFFCDB0EA), selected = false, onClick = onExplain)
         }
+    }
+}
+
+@Composable
+private fun CopyButton(text: String, modifier: Modifier) {
+    val context = LocalContext.current
+    var isCopied by remember(text) { mutableStateOf(false) }
+    if (isCopied) LaunchedEffect(text) { delay(1_500); isCopied = false }
+    Box(
+        modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button) { copyText(context, text); isCopied = true },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painterResource(if (isCopied) R.drawable.ic_check else R.drawable.ic_copy), stringResource(if (isCopied) R.string.copied else R.string.copy_word),
+            Modifier.size(20.dp), if (isCopied) KnownColor else Color.White,
+        )
     }
 }
 

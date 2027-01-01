@@ -57,5 +57,21 @@ class SoundMatchTest {
         assertFalse(silence.isOver)
         silence.add(300, 0.002f)
         assertTrue(silence.isOver && !silence.hasSpeech)
+        assertFalse(silence.isDead)
+    }
+
+    @Test
+    fun `a word said at once and a quiet word are heard too`() {
+        fun SpeechCut.add(ms: Int, loud: Float) = repeat(ms / 50) { add(FloatArray(800) { i -> loud * sin(i * 0.3f) }, 800) }
+        for (loud in listOf(0.1f, 0.004f)) {
+            val cut = SpeechCut(16_000)
+            cut.add(350, loud)
+            cut.add(900, loud / 15)
+            assertTrue("$cut", cut.hasSpeech && cut.isOver)
+            assertEquals("the word and 0.3 s after it", 800 * 13, cut.cut(FloatArray(800 * 25)).size)
+        }
+        val off = SpeechCut(16_000)
+        off.add(1_000, 0f)
+        assertTrue(off.isDead)
     }
 }

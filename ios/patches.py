@@ -104,7 +104,8 @@ PATCHES = {
         cut(r"^/\*\* Without the bars of the system", r"^@Composable\nfun PlayerSettings"),
     ],
     "ui/AddressBar": [
-        (r"re:(?s)    val clipboard = context\.getSystemService.*?\n    \}\n", "    platform.UIKit.UIPasteboard.generalPasteboard.string = url\n    Toast.makeText(context, R.string.link_copied, Toast.LENGTH_SHORT).show()\n"),
+        (r"re:    context\.getSystemService\(ClipboardManager.*\n", "    platform.UIKit.UIPasteboard.generalPasteboard.string = text\n"),
+        (r"re:(?s)    // Newer versions of Android show what was copied themselves\..*?\n    \}\n", "    Toast.makeText(context, R.string.link_copied, Toast.LENGTH_SHORT).show()\n"),
     ],
     "ui/PictureSheet": [
         (", decorFitsSystemWindows = false", ""),
