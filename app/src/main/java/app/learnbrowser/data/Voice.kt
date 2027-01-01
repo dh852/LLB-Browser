@@ -8,7 +8,11 @@ import java.util.Locale
 
 /** Reads words aloud. */
 interface Voice {
-    fun say(text: String, language: Language)
+    /** With [isAsked] false the app speaks by itself, so it does not complain when there is no voice. */
+    fun say(text: String, language: Language, isAsked: Boolean = true)
+
+    /** What is not heard yet is not needed any more. */
+    fun forget() = Unit
 
     /** The text that was asked for and is not heard yet. Can be observed by the screen. */
     val making: String? get() = null
@@ -30,33 +34,40 @@ class PhoneVoice(private val context: Context) : Voice {
     private var ready = false
 
     /** Asked for while the engine was still starting. */
-    private var waiting: Pair<String, Language>? = null
+    private var waiting: Triple<String, Language, Boolean>? = null
 
-    override fun say(text: String, language: Language) {
-        if (ready) return speak(text, language)
-        waiting = text to language
+    override fun say(text: String, language: Language, isAsked: Boolean) {
+        if (ready) return speak(text, language, isAsked)
+        waiting = Triple(text, language, isAsked)
         if (engine == null) engine = TextToSpeech(context, ::started)
     }
 
+    override fun forget() {
+        waiting = null
+    }
+
     private fun started(status: Int) {
-        val (text, language) = waiting ?: return
+        val asked = waiting
         waiting = null
         if (status == TextToSpeech.SUCCESS) {
             ready = true
-            speak(text, language)
+            asked?.let { (text, language, isAsked) -> speak(text, language, isAsked) }
         } else {
             // Forgotten, so that the next press tries again.
             engine?.shutdown()
             engine = null
-            complain(language)
+            asked?.let { (_, language, isAsked) -> if (isAsked) complain(language) }
         }
     }
 
-    private fun speak(text: String, language: Language) {
+    private fun speak(text: String, language: Language, isAsked: Boolean) {
         val engine = engine ?: return
-        if (engine.setLanguage(localeOf(language)) < TextToSpeech.LANG_AVAILABLE) return complain(language)
+        if (engine.setLanguage(localeOf(language)) < TextToSpeech.LANG_AVAILABLE) {
+            if (isAsked) complain(language)
+            return
+        }
         val result = engine.speak(spoken(text, language), TextToSpeech.QUEUE_FLUSH, null, "word")
-        if (result != TextToSpeech.SUCCESS) complain(language)
+        if (result != TextToSpeech.SUCCESS && isAsked) complain(language)
     }
 
     private fun complain(language: Language) =

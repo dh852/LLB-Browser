@@ -82,7 +82,7 @@ class BrowserViewModelTest {
 
     private val said = mutableListOf<String>()
     private val voice = object : Voice {
-        override fun say(text: String, language: Language) { said += "${language.code} $text" }
+        override fun say(text: String, language: Language, isAsked: Boolean) { said += "${language.code} $text" + if (isAsked) "" else " (by itself)" }
         override fun close() = Unit
     }
     private var day = 20_000L
@@ -260,6 +260,7 @@ class BrowserViewModelTest {
         model.openPopup(PageText("am stressed", "I am stressed.", RectF()), page)
         assertEquals("напряжённый", model.popup?.translation)
         assertTrue(model.popup!!.rough)
+        assertEquals("only a tapped word is said by itself", emptyList<String>(), said)
     }
 
     @Test
@@ -274,7 +275,7 @@ class BrowserViewModelTest {
         model.openWords()
         assertEquals("have to" to "быть должным", model.savedWords.single().let { it.title to it.translation })
         model.say(model.savedWords.single().title)
-        assertEquals(listOf("en have to"), said)
+        assertEquals("the word at the tap, the rest at the button", listOf("en to (by itself)", "en have to"), said)
     }
 
     private fun BrowserViewModel.learn(vararg words: String) = words.forEach {

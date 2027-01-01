@@ -124,8 +124,8 @@ internal object AudioRoom {
 class PhoneVoice(private val context: Context) : Voice {
     private var engine: AVSpeechSynthesizer? = null
 
-    override fun say(text: String, language: Language) {
-        val voice = AudioRoom.voiceFor(language) ?: return complain(language)
+    override fun say(text: String, language: Language, isAsked: Boolean) {
+        val voice = AudioRoom.voiceFor(language) ?: return if (isAsked) complain(language) else Unit
         AudioRoom.open()
         val engine = engine ?: AVSpeechSynthesizer().also { engine = it }
         engine.stopSpeakingAtBoundary(AVSpeechBoundary.AVSpeechBoundaryImmediate)

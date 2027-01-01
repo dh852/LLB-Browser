@@ -417,7 +417,11 @@ class BrowserViewModel(
         lookup = word
         popup = word.card
         val isPhrase = page != null && !ONE_WORD.matches(found.text)
-        if (!isPhrase || found.text.length <= WordPopup.SHORT) voice.prepare(found.text, pair.target)
+        when {
+            // A tapped word is heard at once; the button is for hearing it again.
+            page == null -> voice.say(found.text, pair.target, isAsked = false)
+            !isPhrase || found.text.length <= WordPopup.SHORT -> voice.prepare(found.text, pair.target)
+        }
         wordJob = viewModelScope.launch {
             // The offline translation appears at once; AI then replaces it with the exact meaning.
             launch {
@@ -465,6 +469,8 @@ class BrowserViewModel(
         // A word that was just saved still waits for its translation.
         if (lookup?.isNew != true) wordJob?.cancel()
         wordJob = null
+        // A word that comes late would be heard over the page or the next word.
+        if (lookup != null) voice.forget()
         lookup = null
         popup = null
     }

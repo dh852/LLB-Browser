@@ -124,17 +124,23 @@ class NaturalVoice(
     private var preparing: Job? = null
     private var resting: Job? = null
 
-    override fun say(text: String, language: Language) {
-        val speaker = speakerFor(language) ?: return phone.say(text, language)
+    override fun say(text: String, language: Language, isAsked: Boolean) {
+        val speaker = speakerFor(language) ?: return phone.say(text, language, isAsked)
         saying?.cancel()
         making = text
         saying = scope.launch {
             val speech = speech(text, language, speaker)
             withContext(Dispatchers.Main) {
                 making = null
-                if (speech != null) play(speech) else phone.say(text, language)
+                if (speech != null) play(speech) else phone.say(text, language, isAsked)
             }
         }
+    }
+
+    override fun forget() {
+        saying?.cancel()
+        making = null
+        phone.forget()
     }
 
     override fun warmUp(language: Language) {

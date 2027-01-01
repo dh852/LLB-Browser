@@ -34,7 +34,7 @@ class NaturalVoiceTest {
     private val en = Language("en")
 
     private val phone = object : Voice {
-        override fun say(text: String, language: Language) { log += "phone $text" }
+        override fun say(text: String, language: Language, isAsked: Boolean) { log += "phone $text" }
         override fun close() = Unit
     }
     private val engine = object : Speaking {
@@ -78,6 +78,17 @@ class NaturalVoiceTest {
         assertEquals("lane", voice.making)
         scope.runCurrent()
         assertEquals(null, voice.making)
+    }
+
+    @Test
+    fun `a word whose pop-up was closed is not heard late`() {
+        val voice = voice()
+        voice.say("lane", en, isAsked = false)
+        voice.forget()
+        scope.runCurrent()
+        assertEquals(emptyList<String>(), log)
+        assertEquals(null, voice.making)
+        assertEquals(listOf("make lane", "play"), said(voice, "lane"))
     }
 
     @Test
