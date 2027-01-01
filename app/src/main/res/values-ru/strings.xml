@@ -14,6 +14,8 @@
     <string name="back">Назад</string>
     <string name="forward">Вперёд</string>
     <string name="explain">Объяснить</string>
+    <string name="translate">Перевести</string>
+    <string name="google_translate">Google Переводчик</string>
     <string name="translation_failed">Нет перевода. Проверьте интернет: возможно, языковой пакет ещё не загружен.</string>
     <string name="mark_known">Знаю это слово</string>
     <string name="mark_learning">Учить это слово</string>

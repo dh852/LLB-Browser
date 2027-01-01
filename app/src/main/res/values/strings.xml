@@ -15,6 +15,8 @@
     <string name="back">Back</string>
     <string name="forward">Forward</string>
     <string name="explain">Explain</string>
+    <string name="translate">Translate</string>
+    <string name="google_translate">Google Translate</string>
     <string name="translation_failed">No translation. Check the internet: the language pack may not be downloaded yet.</string>
     <string name="mark_known">I know this word</string>
     <string name="mark_learning">Learn this word</string>

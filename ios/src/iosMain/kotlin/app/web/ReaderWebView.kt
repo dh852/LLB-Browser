@@ -115,6 +115,8 @@ class ReaderWebView(
         fun onTap(x: Float, y: Float, isSecond: Boolean)
         fun onMoved()
         fun onExplainSelection()
+        fun onTranslateSelection() = Unit
+        fun onNoTranslator(text: String) = Unit
         fun onPageChanged(page: PageState)
         fun onIcon(icon: Bitmap)
         fun onBigIcon(address: String) = Unit
@@ -563,6 +565,8 @@ class ReaderWebView(
     }
 
     suspend fun wordAt(x: Float, y: Float, languageCode: String): PageText? = ask("wordAt($x, $y, ${JSONObject.quote(languageCode)})")?.toPageText()
+
+    fun markSelection() = callReader("markSelection()")
 
     suspend fun selectedText(): PageText? = ask("selection()")?.toPageText()
 

@@ -62,6 +62,9 @@ class BrowserViewModelTest {
         override suspend fun translateWord(word: String, sentence: String, at: Int, languages: LanguagePair) =
             WordMeaning("stressed about", "в стрессе", "stressed about sth")
 
+        override suspend fun translatePhrase(phrase: String, sentence: String, page: PageContext, languages: LanguagePair) =
+            if (chatFails) throw AiException(AiException.Reason.COMPUTER_OFF) else "фраза со страницы ${page.title}"
+
         override suspend fun wordKind(phrase: String, sentence: String, languages: LanguagePair): WordKind? {
             kindFailure?.let { throw AiException(it) }
             return WordKind("to $phrase", "глагол")
@@ -242,6 +245,21 @@ class BrowserViewModelTest {
         val saved = model.savedWords.single()
         assertEquals(listOf("stressed", "stress", "напрягать"), listOf(saved.word, saved.title, saved.translation))
         assertEquals(listOf(LearningWord("stressed", "stress")), model.learningWords)
+    }
+
+    @Test
+    fun `selected text is translated with the page in view, and a single word like a tapped one`() {
+        val model = withComputer(CompletableDeferred(WordMeaning("Stressed", "В стрессе", "stressed", "напряжённый")))
+        model.openPopup(PageText("am stressed", "I am stressed.", RectF()), page)
+        assertEquals("фраза со страницы Story", model.popup?.translation)
+        assertFalse(model.popup!!.refining || model.popup!!.rough)
+        model.openPopup(word, page)
+        assertEquals("В стрессе", model.popup?.translation)
+        // The computer went silent: the phone's own translation stays, with a note.
+        chatFails = true
+        model.openPopup(PageText("am stressed", "I am stressed.", RectF()), page)
+        assertEquals("напряжённый", model.popup?.translation)
+        assertTrue(model.popup!!.rough)
     }
 
     @Test

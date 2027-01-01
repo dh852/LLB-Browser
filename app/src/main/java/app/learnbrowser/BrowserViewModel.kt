@@ -88,7 +88,16 @@ data class WordPopup(
     /** The computer is still looking for the exact meaning in this sentence. */
     val refining: Boolean = false,
     val status: WordStatus? = null,
-)
+) {
+    /** A longer text is only read: it is no use in the list of words. */
+    val isShort get() = word.length <= SHORT
+
+    companion object {
+        const val SHORT = 60
+    }
+}
+
+private val ONE_WORD = Regex("[\\p{L}\\p{M}\\p{N}'’-]{1,30}")
 
 /** A round of cards. [left] starts with the card on the screen; forgotten words come back at its end. */
 data class Review(val left: List<SavedWord>, val total: Int, val isOpen: Boolean = false) {
@@ -396,7 +405,8 @@ class BrowserViewModel(
 
     fun saveTabs(tabs: List<SavedTab>, current: Int) = settings.saveTabs(tabs, current)
 
-    fun openPopup(found: PageText) {
+    /** With [page] the text was selected by hand, so it can be a phrase or several sentences. */
+    fun openPopup(found: PageText, page: PageContext? = null) {
         val pair = languages ?: return
         closePopup()
         // Another form of a word that is being learned is the same word.
@@ -406,18 +416,25 @@ class BrowserViewModel(
         )
         lookup = word
         popup = word.card
-        voice.prepare(found.text, pair.target)
+        val isPhrase = page != null && !ONE_WORD.matches(found.text)
+        if (!isPhrase || found.text.length <= WordPopup.SHORT) voice.prepare(found.text, pair.target)
         wordJob = viewModelScope.launch {
             // The offline translation appears at once; AI then replaces it with the exact meaning.
             launch {
                 val quick = ignoringFailure { translator.translate(found.text, pair) }
                 word.change(pair.target) {
                     if (it.translation != null) it else it.copy(
-                        translation = quick, failed = quick == null && computer == null, rough = computer == null,
+                        translation = quick, failed = quick == null && !it.refining, rough = !it.refining,
                     )
                 }
             }
-            if (computer != null) {
+            if (computer != null && page != null && isPhrase) {
+                val exact = ignoringFailure { ai.translatePhrase(found.text, found.sentence, page, pair) }
+                word.change(pair.target) {
+                    if (exact != null) it.copy(translation = exact, failed = false, refining = false)
+                    else it.copy(failed = it.translation == null, rough = true, refining = false)
+                }
+            } else if (computer != null) {
                 val exact = ignoringFailure { ai.translateWord(found.text, found.sentence, found.at, pair) }
                 word.exact = exact
                 if (exact != null && exact.inText != found.text) voice.prepare(exact.inText, pair.target)

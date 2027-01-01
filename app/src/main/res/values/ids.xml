@@ -1,3 +1,5 @@
 <resources>
     <item name="action_explain" type="id" />
+    <item name="action_translate" type="id" />
+    <item name="action_google" type="id" />
 </resources>

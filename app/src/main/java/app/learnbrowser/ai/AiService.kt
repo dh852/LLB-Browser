@@ -41,6 +41,9 @@ interface AiService {
     /** [at] is where the word starts in the sentence. */
     suspend fun translateWord(word: String, sentence: String, at: Int, languages: LanguagePair): WordMeaning
 
+    /** A selected phrase, or several sentences, with the meaning it has in this place of the page. */
+    suspend fun translatePhrase(phrase: String, sentence: String, page: PageContext, languages: LanguagePair): String
+
     /** Null when the model gives no usable answer. */
     suspend fun wordKind(phrase: String, sentence: String, languages: LanguagePair): WordKind?
 

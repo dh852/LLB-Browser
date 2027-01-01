@@ -95,6 +95,7 @@ import app.learnbrowser.web.SiteRequest
 import app.learnbrowser.web.Stopped
 import app.learnbrowser.web.Tabs
 import app.learnbrowser.web.displayAddress
+import java.net.URLEncoder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -105,6 +106,9 @@ import kotlinx.coroutines.launch
  * [app.learnbrowser.ai.ComputerAiService.CONTEXT_TOKENS].
  */
 private const val EXPLAIN_CONTEXT = 8_000
+
+/** A translation has to come quickly, so it gets only what stands close to the phrase. */
+private const val TRANSLATE_CONTEXT = 3_000
 private const val CHAT_CONTEXT = 24_000
 
 /** How long the card about a stopped window stays. */
@@ -592,6 +596,23 @@ private class TabListener(
             val selected = web.selectedText() ?: return@launch
             model.explain(selected.text, selected.sentence, web.seenAround(model.contextLimit(EXPLAIN_CONTEXT)))
         }
+    }
+
+    override fun onTranslateSelection() {
+        scope.launch {
+            val web = tab.web ?: return@launch
+            val selected = web.selectedText() ?: return@launch
+            // While it is still there: the menu takes the selection away when it closes.
+            web.markSelection()
+            val page = web.seenAround(model.contextLimit(TRANSLATE_CONTEXT))
+            model.player.context = null
+            model.openPopup(selected, page)
+        }
+    }
+
+    override fun onNoTranslator(text: String) {
+        val language = model.languages?.native?.code ?: return
+        tabs().add("https://translate.google.com/?sl=auto&tl=$language&op=translate&text=${URLEncoder.encode(text, "UTF-8")}", tab.isPrivate)
     }
 
     override fun onPageChanged(page: PageState) {

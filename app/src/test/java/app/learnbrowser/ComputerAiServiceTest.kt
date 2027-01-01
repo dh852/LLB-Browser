@@ -82,6 +82,15 @@ class ComputerAiServiceTest {
     }
 
     @Test
+    fun `a selected phrase is translated with the text around it`() = runBlocking {
+        answer("Он сдался", ".\n")
+        assertEquals("Он сдался.", service().translatePhrase("He gave up.", "Then he gave up.", page, pair))
+        val messages = JSONObject(server.takeRequest().body!!.utf8()).getJSONArray("messages")
+        assertTrue(messages.getJSONObject(0).getString("content").contains("He opened the door."))
+        assertTrue(messages.getJSONObject(1).getString("content").contains("<selected>He gave up.</selected>"))
+    }
+
+    @Test
     fun `chat streams pieces and sends history with the read text`() = runBlocking {
         answer("Он ", "ушёл.")
         val history = listOf(ChatMessage(true, "Кто это?"), ChatMessage(false, "Джон."), ChatMessage(true, "Где он?"))

@@ -525,13 +525,20 @@
     const pass = newPass();
     anchor = { node: range.startContainer, offset: range.startOffset };
     let sentence = '';
+    let at = 0;
     if (range.startContainer.nodeType === Node.TEXT_NODE) {
       const flat = flatten(blockOf(range.startContainer, pass), pass);
       const a = indexOf(flat, range.startContainer, range.startOffset);
       const b = indexOf(flat, range.endContainer, range.endOffset);
-      if (a >= 0) ({ sentence } = sentenceAround(flat.text, a, b >= a ? b : a));
+      if (a >= 0) ({ sentence, at } = sentenceAround(flat.text, a, b >= a ? b : a));
     }
-    return { text, sentence, rect: fractions(range.getBoundingClientRect()) };
+    return { text, saved: learning && learning.find(text), sentence, at, rect: fractions(range.getBoundingClientRect()) };
+  }
+
+  /** The mark on the selected text stays when the selection itself is gone. */
+  function markSelection() {
+    const s = window.getSelection();
+    if (s && s.rangeCount) highlight(s.getRangeAt(0).cloneRange());
   }
 
   /** Seen text of the page. Over the limit, the latest part is kept. */
@@ -919,7 +926,7 @@
 
   Object.defineProperty(window, '__reader', {
     value: Object.freeze({
-      wordAt, selection, seenText, seenAround, setLearning, uncover, linkAt, pictureAt,
+      wordAt, selection, markSelection, seenText, seenAround, setLearning, uncover, linkAt, pictureAt,
       startAloud, showAloud, aloudAt, stopAloud, nextChapter,
       translatePage, nextTexts, putTexts, showOriginal,
       clear: () => highlight(null),

@@ -183,6 +183,13 @@ test('selection returns the phrase and its sentence', async () => {
   });
   assert.equal(s.text, 'gave up');
   assert.equal(s.sentence, 'They gave up at last.');
+  assert.equal(s.at, 5);
+  const marked = await page.evaluate(() => {
+    window.__reader.markSelection();
+    getSelection().removeAllRanges();
+    return [...CSS.highlights.get('reader-word')].map(String);
+  });
+  assert.deepEqual(marked, ['gave up']);
 });
 
 test('works on a page with a strict content security policy', async () => {

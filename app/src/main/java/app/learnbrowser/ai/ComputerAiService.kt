@@ -107,6 +107,12 @@ class ComputerAiService(
         return parseMeaning(answer, word, sentence, at) ?: throw AiException(AiException.Reason.OTHER)
     }
 
+    override suspend fun translatePhrase(phrase: String, sentence: String, page: PageContext, languages: LanguagePair): String {
+        val messages = JSONArray().system(Prompts.phrase(languages) + "\n\n" + Prompts.page(page))
+            .user(Prompts.explainRequest(phrase, sentence))
+        return askOrFind(messages).fold("") { all, piece -> all + piece }.trim().ifEmpty { throw AiException(AiException.Reason.OTHER) }
+    }
+
     override suspend fun wordKind(phrase: String, sentence: String, languages: LanguagePair): WordKind? {
         val messages = JSONArray().system(Prompts.kind(languages))
             .user(Prompts.wordRequest(phrase, sentence, sentence.indexOf(phrase)))

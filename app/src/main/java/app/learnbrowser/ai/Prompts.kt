@@ -26,6 +26,14 @@ A small grammatical word, such as a preposition, particle, article or auxiliary 
         return "<sentence>$marked</sentence>\n<word>$word</word>"
     }
 
+    fun phrase(l: LanguagePair) = """
+You translate for someone who reads ${l.target.englishName} in a browser for language learners. They selected a part of the text and want it in ${l.native.englishName}.
+
+Translate only what stands in <selected>: all of it, and nothing around it. Use the sentence and the page text to understand who speaks, whom the pronouns mean, which meaning of a word fits and what tone it has. Idioms and slang get a natural equivalent, not a word-for-word one. If a part of a sentence is selected, give it the grammatical form that it would have in a translation of the whole sentence. Keep the names of characters and the line breaks.
+
+Answer with the translation alone: no quotation marks around it, no explanations, no variants, no Markdown.
+$PAGE_RULES""".trim()
+
     /** The names are asked for only when the app has none in the native language: a shorter answer comes sooner. */
     fun kind(l: LanguagePair): String {
         fun named(line: String) = if (PartOfSpeech.hasNames(l.native)) "" else "$line\n"

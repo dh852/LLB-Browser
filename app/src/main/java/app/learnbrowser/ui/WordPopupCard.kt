@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -31,6 +33,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.learnbrowser.R
@@ -56,7 +59,7 @@ fun WordPopupCard(popup: WordPopup, onMark: (WordStatus) -> Unit, onSay: (String
         val x = (center - card.width / 2).coerceIn(margin, (bounds.maxWidth - card.width - margin).coerceAtLeast(margin))
         val above = (popup.rect.top * bounds.maxHeight).roundToInt() - card.height - margin
         val below = (popup.rect.bottom * bounds.maxHeight).roundToInt() + margin
-        layout(bounds.maxWidth, bounds.maxHeight) { card.place(x, if (above >= 0) above else below) }
+        layout(bounds.maxWidth, bounds.maxHeight) { card.place(x, if (above >= 0) above else below.coerceAtMost((bounds.maxHeight - card.height - margin).coerceAtLeast(0))) }
     }
 }
 
@@ -74,7 +77,10 @@ private fun CardContent(popup: WordPopup, onMark: (WordStatus) -> Unit, onSay: (
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(popup.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, textAlign = TextAlign.Center)
+        Text(
+            popup.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, textAlign = TextAlign.Center,
+            maxLines = 3, overflow = TextOverflow.Ellipsis,
+        )
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val dot = when (popup.status) {
                 WordStatus.KNOWN -> KnownColor
@@ -83,7 +89,11 @@ private fun CardContent(popup: WordPopup, onMark: (WordStatus) -> Unit, onSay: (
             }
             if (dot != null) Box(Modifier.size(8.dp).background(dot, CircleShape))
             when {
-                popup.translation != null -> Text(popup.translation, color = Color.White, fontSize = 20.sp, textAlign = TextAlign.Center)
+                popup.translation != null -> Text(
+                    popup.translation, Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
+                    color = Color.White, fontSize = if (popup.isShort) 20.sp else 16.sp,
+                    textAlign = if (popup.isShort) TextAlign.Center else TextAlign.Start,
+                )
                 popup.failed -> Text(
                     stringResource(R.string.translation_failed),
                     color = Color(0xFFFFB4AB), fontSize = 14.sp, textAlign = TextAlign.Center,
@@ -101,11 +111,13 @@ private fun CardContent(popup: WordPopup, onMark: (WordStatus) -> Unit, onSay: (
             Text(stringResource(note), color = Color(0xFFB5B8BF), fontSize = 12.sp, textAlign = TextAlign.Center)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            CardButton(R.drawable.ic_check, R.string.mark_known, KnownColor, popup.status == WordStatus.KNOWN) {
-                onMark(WordStatus.KNOWN)
-            }
-            CardButton(R.drawable.ic_book, R.string.mark_learning, LearningColor, popup.status == WordStatus.LEARNING) {
-                onMark(WordStatus.LEARNING)
+            if (popup.isShort) {
+                CardButton(R.drawable.ic_check, R.string.mark_known, KnownColor, popup.status == WordStatus.KNOWN) {
+                    onMark(WordStatus.KNOWN)
+                }
+                CardButton(R.drawable.ic_book, R.string.mark_learning, LearningColor, popup.status == WordStatus.LEARNING) {
+                    onMark(WordStatus.LEARNING)
+                }
             }
             CardButton(selected = false, onClick = { onSay(popup.title) }) { SayIcon(popup.title, Color.White) }
             CardButton(R.drawable.ic_sparkle, R.string.explain, Color(0xFFCDB0EA), selected = false, onClick = onExplain)

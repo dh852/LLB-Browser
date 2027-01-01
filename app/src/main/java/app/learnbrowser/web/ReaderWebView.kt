@@ -88,6 +88,10 @@ class ReaderWebView(
         fun onTap(x: Float, y: Float, isSecond: Boolean)
         fun onMoved()
         fun onExplainSelection()
+        fun onTranslateSelection() = Unit
+
+        /** There is no Google Translate on the phone to give this text to. */
+        fun onNoTranslator(text: String) = Unit
         fun onPageChanged(page: PageState)
         fun onIcon(icon: Bitmap)
 
@@ -635,6 +639,8 @@ class ReaderWebView(
 
     suspend fun selectedText(): PageText? = ask("selection()")?.toPageText()
 
+    fun markSelection() = callReader("markSelection()")
+
     /** Text read so far, latest part first to keep when it is longer than [maxChars]. */
     suspend fun seenText(maxChars: Int): PageContext = ask("seenText($maxChars)").toContext().withEarlierPages(maxChars)
 
@@ -824,8 +830,13 @@ class ReaderWebView(
         }
     }
 
-    /** The system selection menu with "Explain" added as its first item. */
+    /**
+     * The system selection menu. "Explain" and "Translate" stand in it at once, the rest is under the three dots.
+     * Where the reader writes, the menu stays as it was, because there cutting and pasting matter more.
+     */
     private inner class WithExplain(private val original: ActionMode.Callback) : ActionMode.Callback2() {
+        private val translator = GoogleTranslate(context)
+
         override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
             selecting = original.onCreateActionMode(mode, menu)
             return selecting
@@ -834,15 +845,33 @@ class ReaderWebView(
         override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
             val changed = original.onPrepareActionMode(mode, menu)
             if (menu.findItem(R.id.action_explain) != null) return changed
-            menu.add(Menu.NONE, R.id.action_explain, 0, R.string.explain)
-                .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+            val others = List(menu.size(), menu::getItem)
+            fun find(id: Int, name: Int) = others.firstOrNull { it.itemId == id || it.title?.toString() == context.getString(name) }
+            val isWriting = find(android.R.id.cut, android.R.string.cut) != null || find(android.R.id.paste, android.R.string.paste) != null
+            menu.add(Menu.NONE, R.id.action_explain, 0, R.string.explain).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+            if (isWriting) return true
+            // The translator puts itself into this menu on some phones; once is enough.
+            others.filter { it.intent?.component?.packageName == GoogleTranslate.PACKAGE }.forEach { it.isVisible = false }
+            others.forEach { it.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER) }
+            menu.add(Menu.NONE, R.id.action_translate, 0, R.string.translate).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+            val copy = find(android.R.id.copy, android.R.string.copy)
+            menu.add(Menu.NONE, R.id.action_google, copy?.order ?: 0, translator.label())
+                .setContentDescription(context.getString(R.string.google_translate))
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
             return true
         }
 
         override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
-            if (item.itemId != R.id.action_explain) return original.onActionItemClicked(mode, item)
-            // The listener reads the selection first, then the menu may close.
-            listener.onExplainSelection()
+            when (item.itemId) {
+                // The listener reads the selection first, then the menu may close.
+                R.id.action_explain -> listener.onExplainSelection()
+                R.id.action_translate -> listener.onTranslateSelection()
+                R.id.action_google -> evaluateJavascript("getSelection().toString()") { answer ->
+                    val text = JSONArray("[$answer]").optString(0).trim()
+                    if (text.isNotEmpty() && !translator.open(text)) listener.onNoTranslator(text)
+                }
+                else -> return original.onActionItemClicked(mode, item)
+            }
             postDelayed({ mode.finish() }, 300)
             return true
         }
