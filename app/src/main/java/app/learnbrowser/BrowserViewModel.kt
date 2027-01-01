@@ -109,7 +109,7 @@ data class Review(val left: List<SavedWord>, val total: Int, val isOpen: Boolean
 
 data class Answer(val text: String = "", val running: Boolean = true, val error: AiException.Reason? = null)
 
-/** What the circle beside the microphone shows. */
+/** What the microphone shows. */
 enum class Trying { NOTHING, LISTENING, CHECKING, GOOD, FAIR, POOR, SILENCE, BROKEN, FORBIDDEN }
 
 /** [talk] is the finished explanation and the questions about it; [answer] is being written or has failed. */
@@ -124,7 +124,7 @@ data class Explanation(
     /** A whole sentence has no part of speech. */
     val isShort get() = phrase.split(' ', '\n').size <= SHORT
 
-    private companion object {
+    companion object {
         const val SHORT = 4
     }
 }
@@ -464,7 +464,11 @@ class BrowserViewModel(
     /** Shows the change if this word is still in the pop-up, and passes it on to the list if the word was just added. */
     private fun Lookup.change(language: Language, change: (WordPopup) -> WordPopup) {
         card = change(card)
-        if (lookup === this) popup = card
+        if (lookup === this) {
+            // The word has grown into a phrase, so what was said is not what stands there now.
+            if (popup?.title != card.title) stopTrying()
+            popup = card
+        }
         val name = savedAs
         val translation = this.translation
         if (isNew && name != null && translation != null) {
@@ -478,7 +482,11 @@ class BrowserViewModel(
         if (lookup?.isNew != true) wordJob?.cancel()
         wordJob = null
         // A word that comes late would be heard over the page or the next word.
-        if (lookup != null) voice.forget()
+        if (lookup != null) {
+            voice.forget()
+            stopTrying()
+            ear?.rest()
+        }
         lookup = null
         popup = null
     }
@@ -686,17 +694,17 @@ class BrowserViewModel(
         books = books - book
     }
 
-    /** How the reader said the phrase of the explanation. */
+    /** How the reader said the phrase of the explanation or the word in the pop-up. */
     var trying by mutableStateOf(Trying.NOTHING)
         private set
     private var tryJob: Job? = null
     private var isSaidEnough = false
-    val canTry get() = explanation?.let { it.isShort && languages?.let { pair -> ear?.canCheck(it.phrase, pair.target) } == true } == true
+    fun canTry(phrase: String) = phrase.split(' ', '\n').size <= Explanation.SHORT && languages?.let { ear?.canCheck(phrase, it.target) } == true
 
     /** Starts to listen; the second press ends it before the silence does. */
     fun trySaying(mayListen: Boolean) {
         val ear = ear ?: return
-        val phrase = explanation?.phrase ?: return
+        val phrase = explanation?.phrase ?: popup?.title ?: return
         if (trying == Trying.LISTENING) { isSaidEnough = true; return }
         if (trying == Trying.CHECKING) return
         if (!mayListen) { trying = Trying.FORBIDDEN; return }

@@ -289,9 +289,9 @@ class BrowserViewModelTest {
             override suspend fun check(phrase: String, isEnough: () -> Boolean, onHeard: () -> Unit): Grade? = answer.await().also { said += "checked $phrase ${isEnough()}" }
         }
         val model = model(ear = ear).apply { chooseLanguages(Language("en"), Language("ru")) }
-        assertFalse(model.canTry)
         model.explain("compassion", "With compassion.", page)
-        assertTrue(model.canTry)
+        assertTrue(model.canTry("compassion"))
+        assertFalse("too long", model.canTry("one two three four five"))
         model.trySaying(mayListen = false)
         assertEquals(Trying.FORBIDDEN, model.trying)
         model.trySaying(mayListen = true)
@@ -308,6 +308,28 @@ class BrowserViewModelTest {
         answer.complete(null)
         assertEquals(Trying.SILENCE, model.trying)
         model.closeExplanation()
+        assertEquals(Trying.NOTHING, model.trying)
+    }
+
+    @Test
+    fun `the microphone in the pop-up listens to its word`() {
+        val checked = mutableListOf<String>()
+        val answer = CompletableDeferred<Grade?>()
+        val ear = object : Ear {
+            override fun canCheck(phrase: String, language: Language) = true
+            override suspend fun check(phrase: String, isEnough: () -> Boolean, onHeard: () -> Unit): Grade? { checked += phrase; return answer.await() }
+        }
+        val model = model(ear = ear).apply { chooseLanguages(Language("en"), Language("ru")) }
+        model.openPopup(PageText("wing", "A wing.", RectF()))
+        model.trySaying(mayListen = true)
+        model.openPopup(PageText("unite", "They unite.", RectF()))
+        assertEquals("another word", Trying.NOTHING, model.trying)
+        answer.complete(Grade.GOOD)
+        assertEquals(Trying.NOTHING, model.trying)
+        model.trySaying(mayListen = true)
+        assertEquals(Trying.GOOD, model.trying)
+        assertEquals(listOf("wing", "unite"), checked)
+        model.closePopup()
         assertEquals(Trying.NOTHING, model.trying)
     }
 

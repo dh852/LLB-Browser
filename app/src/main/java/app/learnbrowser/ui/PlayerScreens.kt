@@ -76,7 +76,7 @@ internal fun PlayerOverlay(model: BrowserViewModel) {
 private fun Popup(model: BrowserViewModel) {
     val popup = model.popup ?: return
     BackHandler { model.closePopup() }
-    WordPopupCard(popup, model::mark, model::say) { model.player.context?.let { model.explain(popup.word, popup.sentence, it) } }
+    WordPopupCard(popup, model.trying, model::trySaying.takeIf { model.canTry(popup.title) }, model::mark, model::say) { model.player.context?.let { model.explain(popup.word, popup.sentence, it) } }
 }
 
 /** Without the bars of the system, and the screen does not go dark. */

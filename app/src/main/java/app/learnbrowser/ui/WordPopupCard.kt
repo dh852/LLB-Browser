@@ -37,11 +37,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.learnbrowser.R
+import app.learnbrowser.Trying
 import app.learnbrowser.WordPopup
 import app.learnbrowser.data.WordStatus
 import kotlin.math.roundToInt
 
-private val Card = Color(0xFF2B2D31)
+internal val CardFill = Color(0xFF2B2D31)
 private val CardBorder = Color(0xFF45484F)
 private val ButtonFill = Color(0xFF45474D)
 private val KnownColor = Color(0xFF9BE8B4)
@@ -49,8 +50,10 @@ private val LearningColor = Color(0xFFF5A524)
 
 /** The dark card next to the tapped word: above it, or below when there is no room above. */
 @Composable
-fun WordPopupCard(popup: WordPopup, onMark: (WordStatus) -> Unit, onSay: (String) -> Unit, onExplain: () -> Unit) {
-    Layout(content = { CardContent(popup, onMark, onSay, onExplain) }, modifier = Modifier.fillMaxSize()) { measurables, bounds ->
+fun WordPopupCard(
+    popup: WordPopup, trying: Trying, onTry: ((Boolean) -> Unit)?, onMark: (WordStatus) -> Unit, onSay: (String) -> Unit, onExplain: () -> Unit,
+) {
+    Layout(content = { CardWithMicrophone(popup, trying, onTry, onMark, onSay, onExplain) }, modifier = Modifier.fillMaxSize()) { measurables, bounds ->
         val margin = 8.dp.roundToPx()
         val card = measurables.single().measure(
             bounds.copy(minWidth = 0, minHeight = 0, maxWidth = (bounds.maxWidth - 2 * margin).coerceAtLeast(0)),
@@ -63,13 +66,22 @@ fun WordPopupCard(popup: WordPopup, onMark: (WordStatus) -> Unit, onSay: (String
     }
 }
 
+/** The microphone stands in the corner, so that the row of buttons stays as it is. */
 @Composable
-private fun CardContent(popup: WordPopup, onMark: (WordStatus) -> Unit, onSay: (String) -> Unit, onExplain: () -> Unit) {
+private fun CardWithMicrophone(
+    popup: WordPopup, trying: Trying, onTry: ((Boolean) -> Unit)?, onMark: (WordStatus) -> Unit, onSay: (String) -> Unit, onExplain: () -> Unit,
+) = Box {
+    CardContent(popup, trying, onTry != null, onMark, onSay, onExplain)
+    if (onTry != null) TryRing(trying, onTry, Modifier.align(Alignment.TopEnd))
+}
+
+@Composable
+private fun CardContent(popup: WordPopup, trying: Trying, hasMicrophone: Boolean, onMark: (WordStatus) -> Unit, onSay: (String) -> Unit, onExplain: () -> Unit) {
     val shape = RoundedCornerShape(10.dp)
     Column(
         Modifier
             .shadow(8.dp, shape)
-            .background(Card, shape)
+            .background(CardFill, shape)
             .border(1.dp, CardBorder, shape)
             .clickable(enabled = false) {}
             .padding(horizontal = 16.dp, vertical = 12.dp)
@@ -78,7 +90,7 @@ private fun CardContent(popup: WordPopup, onMark: (WordStatus) -> Unit, onSay: (
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            popup.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, textAlign = TextAlign.Center,
+            popup.title, Modifier.padding(horizontal = if (hasMicrophone) 30.dp else 0.dp), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, textAlign = TextAlign.Center,
             maxLines = 3, overflow = TextOverflow.Ellipsis,
         )
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -110,6 +122,10 @@ private fun CardContent(popup: WordPopup, onMark: (WordStatus) -> Unit, onSay: (
         if (note != null) {
             Text(stringResource(note), color = Color(0xFFB5B8BF), fontSize = 12.sp, textAlign = TextAlign.Center)
         }
+        // The colour of the microphone tells the rest.
+        if (trying == Trying.SILENCE || trying == Trying.BROKEN || trying == Trying.FORBIDDEN) tryingNote(trying)?.let {
+            Text(stringResource(it), color = Color(0xFFFFB4AB), fontSize = 12.sp, textAlign = TextAlign.Center)
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (popup.isShort) {
                 CardButton(R.drawable.ic_check, R.string.mark_known, KnownColor, popup.status == WordStatus.KNOWN) {
@@ -128,7 +144,7 @@ private fun CardContent(popup: WordPopup, onMark: (WordStatus) -> Unit, onSay: (
 @Composable
 private fun CardButton(icon: Int, label: Int, tint: Color, selected: Boolean, onClick: () -> Unit) =
     CardButton(selected, if (selected) tint else ButtonFill, onClick) {
-        Icon(painterResource(icon), stringResource(label), Modifier.size(24.dp), if (selected) Card else tint)
+        Icon(painterResource(icon), stringResource(label), Modifier.size(24.dp), if (selected) CardFill else tint)
     }
 
 @Composable

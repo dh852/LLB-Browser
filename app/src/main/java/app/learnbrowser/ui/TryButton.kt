@@ -3,8 +3,13 @@ package app.learnbrowser.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
@@ -17,13 +22,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import app.learnbrowser.R
 import app.learnbrowser.Trying
@@ -31,6 +40,7 @@ import app.learnbrowser.Trying
 private val Good = Color(0xFF34C759)
 private val Fair = Color(0xFFFFC107)
 private val Poor = Color(0xFFF44336)
+private val Listening = Color(0xFFCDB0EA)
 
 /** The circle that shows how the phrase was said, and the microphone. */
 @Composable
@@ -41,13 +51,7 @@ fun TryButton(trying: Trying, onTry: (Boolean) -> Unit) = Row(verticalAlignment 
             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.5.dp)
         } else {
             val color by animateColorAsState(
-                when (trying) {
-                    Trying.GOOD -> Good
-                    Trying.FAIR -> Fair
-                    Trying.POOR -> Poor
-                    else -> Color.Transparent
-                },
-                label = "grade",
+                gradeColor(trying) ?: Color.Transparent, label = "grade",
             )
             val result = gradeText(trying)?.let { stringResource(it) }
             Box(
@@ -64,6 +68,39 @@ fun TryButton(trying: Trying, onTry: (Boolean) -> Unit) = Row(verticalAlignment 
             Modifier.size(24.dp), if (isListening) Poor else MaterialTheme.colorScheme.onSurface,
         )
     }
+}
+
+/** The microphone of the word card, which takes the colour of the grade itself: there is no room for a circle beside it. */
+@Composable
+fun TryRing(trying: Trying, onTry: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onTry(it) }
+    val isListening = trying == Trying.LISTENING
+    val color by animateColorAsState(gradeColor(trying) ?: if (isListening) Listening else Color.White, label = "grade")
+    val result = gradeText(trying)?.let { stringResource(it) }
+    Box(
+        modifier.size(44.dp).clip(CircleShape)
+            .clickable(enabled = trying != Trying.CHECKING, role = Role.Button) { if (isListening) onTry(true) else ask.launch("android.permission.RECORD_AUDIO") }
+            .semantics { if (result != null) { stateDescription = result; liveRegion = LiveRegionMode.Polite } },
+        Alignment.Center,
+    ) {
+        if (isListening) {
+            val wave by rememberInfiniteTransition(label = "listening").animateFloat(0f, 1f, infiniteRepeatable(tween(900)), label = "wave")
+            Box(Modifier.size(32.dp).graphicsLayer { scaleX = 1f + 0.35f * wave; scaleY = scaleX; alpha = 1f - wave }.background(Listening, CircleShape))
+        }
+        if (trying == Trying.CHECKING) {
+            CircularProgressIndicator(Modifier.size(32.dp), color = Color.White, strokeWidth = 2.5.dp)
+        } else {
+            Box(Modifier.size(32.dp).background(CardFill, CircleShape).border(if (result == null && !isListening) 1.5.dp else 3.dp, color, CircleShape))
+        }
+        Icon(painterResource(R.drawable.ic_mic), stringResource(if (isListening) R.string.try_stop else R.string.try_saying), Modifier.size(18.dp), color)
+    }
+}
+
+private fun gradeColor(trying: Trying) = when (trying) {
+    Trying.GOOD -> Good
+    Trying.FAIR -> Fair
+    Trying.POOR -> Poor
+    else -> null
 }
 
 private fun gradeText(trying: Trying) = when (trying) {

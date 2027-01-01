@@ -388,7 +388,7 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                         )
                     }
                     Appearing(model.popup) { popup ->
-                        WordPopupCard(popup, model::mark, model::say) {
+                        WordPopupCard(popup, model.trying, model::trySaying.takeIf { model.canTry(popup.title) }, model::mark, model::say) {
                             scope.launch { model.explain(popup.word, popup.sentence, model.player.context ?: web.seenAround(model.contextLimit(EXPLAIN_CONTEXT))) }
                         }
                     }
@@ -447,7 +447,7 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
     model.fileOffer?.let { FileOfferSheet(it, model.files, model::decideOnFile) }
     model.explanation?.let {
         ExplanationSheet(
-            it, model.trying, model::trySaying.takeIf { model.canTry }, model::closeExplanation, onSay = model::say, onAsk = model::askAboutExplanation, onRetry = model::continueExplanation,
+            it, model.trying, model::trySaying.takeIf { _ -> model.canTry(it.phrase) }, model::closeExplanation, onSay = model::say, onAsk = model::askAboutExplanation, onRetry = model::continueExplanation,
             onOpenSettings = { model.closeExplanation(); model.openSettings(Screen.SETTINGS_AI) },
         )
     }
