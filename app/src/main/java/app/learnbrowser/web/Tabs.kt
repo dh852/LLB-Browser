@@ -51,6 +51,9 @@ class BrowserTab(url: String = "", title: String = "", val isPrivate: Boolean = 
     val isTranslated get() = translation.let { it != null && it.state != PageTranslation.State.OFF }
     internal var history: Bundle? = null
     internal var crashes = 0
+
+    /** The tab from which a link was opened here. */
+    internal var opener: BrowserTab? = null
     internal var lastUsed = 0L
 
     private companion object {
@@ -77,13 +80,22 @@ class Tabs(
         all += saved.map { BrowserTab(it.url, it.title, translates = it.translates, key = it.key) }.ifEmpty { listOf(current) }
         pictures?.keepOnly(all.map { it.key }.toSet())
         // Empty tabs must not pile up with every start.
-        show(if (atHome) all.firstOrNull { it.url.isEmpty() } ?: BrowserTab().also { all += it } else all[currentIndex.coerceIn(all.indices)])
+        show(if (atHome) renewEmpty() else all[currentIndex.coerceIn(all.indices)])
     }
 
-    /** Opens a tab with this page, or with the start screen. */
+    /** An empty tab at the end, where new ones stand: the one there is, or a new one. */
+    private fun renewEmpty(): BrowserTab {
+        val tab = all.firstOrNull { it.url.isEmpty() } ?: BrowserTab()
+        all.remove(tab)
+        all += tab
+        return tab
+    }
+
+    /** Opens a tab with this page, or with the start screen, after all others: the list goes from the oldest tab to the newest. */
     fun add(url: String = "", isPrivate: Boolean = false): BrowserTab {
         val tab = BrowserTab(isPrivate = isPrivate)
-        all.add(all.indexOf(current) + 1, tab)
+        if (url.isNotEmpty()) tab.opener = current
+        all += tab
         show(tab)
         if (url.isNotEmpty()) tab.web?.open(url)
         return tab
@@ -112,8 +124,8 @@ class Tabs(
         if (tab.isPrivate && all.none { it.isPrivate }) Incognito.end()
         if (all.none { !it.isPrivate }) all += BrowserTab()
         if (tab !== current) return changed()
-        // A neighbour of the same kind, and after the last private tab the one that was seen before.
-        val neighbour = all.drop(index).firstOrNull { it.isPrivate == tab.isPrivate } ?: all.take(index).lastOrNull { it.isPrivate == tab.isPrivate }
+        // The page with the link that opened this one, or a neighbour of the same kind, and after the last private tab the one that was seen before.
+        val neighbour = tab.opener?.takeIf { it in all && it.isPrivate == tab.isPrivate } ?: all.drop(index).firstOrNull { it.isPrivate == tab.isPrivate } ?: all.take(index).lastOrNull { it.isPrivate == tab.isPrivate }
         show(neighbour ?: all.maxBy { it.lastUsed })
     }
 

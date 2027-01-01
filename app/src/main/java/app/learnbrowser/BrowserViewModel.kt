@@ -232,9 +232,9 @@ class BrowserViewModel(
     val player = PlayerModel(
         application, viewModelScope, io, settings, pageTranslator, languageFinder, { languages }, { learningWords }, onWord = ::openPopup, onClose = ::closePopup,
     )
-    val files: FilesModel = FilesModel(application, viewModelScope, io, onBook = ::addBook) { entry ->
+    val files: FilesModel = FilesModel(application, viewModelScope, io, onBook = ::addBook) { entry, others ->
         when {
-            entry.isPicture -> pictures.open(entry)
+            entry.isPicture -> pictures.open(entry, others)
             player.isOn && PagePlayer.isSupported -> player.shown = entry
             else -> return@FilesModel false
         }

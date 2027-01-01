@@ -33,6 +33,11 @@ class PicturesModel(
 
     /** The picture that fills the screen. */
     var shown by mutableStateOf<Uri?>(null)
+        private set
+
+    /** The pictures to leaf through, [shown] among them. */
+    var album by mutableStateOf<List<Uri>>(emptyList())
+        private set
     var isLoading by mutableStateOf(false)
         private set
     var notice by mutableStateOf<Notice?>(null)
@@ -59,11 +64,20 @@ class PicturesModel(
         }
     }
 
-    fun show() = withFile { shown = Uri.fromFile(it) }
+    fun show() = withFile { view(Uri.fromFile(it)) }
 
-    /** From the downloads. */
-    fun open(entry: Entry) {
-        shown = entry.address
+    /** From the downloads, where [entries] lie next to it. */
+    fun open(entry: Entry, entries: List<Entry>) {
+        view(entry.address ?: return, entries.filter { it.isPicture }.mapNotNull { it.address })
+    }
+
+    private fun view(picture: Uri, others: List<Uri> = emptyList()) {
+        album = others.takeIf { picture in it } ?: listOf(picture)
+        shown = picture
+    }
+
+    fun close() {
+        shown = null
     }
 
     fun download() {

@@ -62,6 +62,8 @@ class TabsTest {
         settings.saveTabs(listOf(SavedTab("https://a.com/", "A"), SavedTab("https://b.com/", "B")), 0)
         fun start() = Tabs(settings.tabs, settings.currentTab, { ReaderWebView(app, SilentListener) }, settings::saveTabs, atHome = true)
         assertEquals("", start().current.url)
+        // Between the others, as older versions could leave it.
+        settings.saveTabs(settings.tabs.let { listOf(it[0], it[2], it[1]) }, 0)
         val again = start()
         assertEquals("the empty tab is used again", listOf("https://a.com/", "https://b.com/", ""), again.all.map { it.url })
         assertSame(again.all.last(), again.current)
@@ -103,12 +105,15 @@ class TabsTest {
     }
 
     @Test
-    fun `a new tab stands next to the current one`() {
+    fun `a new tab stands at the end and leads back to the one that opened it`() {
         settings.saveTabs(listOf(SavedTab("https://a.com/", ""), SavedTab("https://b.com/", "")), 0)
         val tabs = tabs()
         tabs.add()
-        assertEquals(1, tabs.all.indexOf(tabs.current))
-        assertEquals(listOf("https://a.com/", "", "https://b.com/"), settings.tabs.map { it.url })
+        assertEquals(2, tabs.all.indexOf(tabs.current))
+        assertEquals(listOf("https://a.com/", "https://b.com/", ""), settings.tabs.map { it.url })
+        tabs.show(tabs.all[0])
+        tabs.close(tabs.add("https://link.com/"))
+        assertSame(tabs.all[0], tabs.current)
     }
 
     @Test

@@ -28,8 +28,8 @@ class FilesModel(
     private val io: CoroutineDispatcher,
     private val clock: () -> Long = SystemClock::elapsedRealtime,
     private val onBook: (Uri) -> Unit,
-    /** Shows a picture, a video or a sound; false when another app has to do it. */
-    private val onShow: (Entry) -> Boolean = { false },
+    /** Shows a picture, a video or a sound from the list it lies in; false when another app has to do it. */
+    private val onShow: (Entry, List<Entry>) -> Boolean = { _, _ -> false },
 ) {
     enum class Notice { SAVED, NOT_SAVED, NOT_MOVED, NOT_DELETED, NAME_TAKEN, NOT_OPENED, APP_ELSEWHERE }
 
@@ -303,7 +303,7 @@ class FilesModel(
             // Only the system may offer to install an app, and it does so in its own list of files.
             entry.isApp && entry.folder.area != Area.DEVICE -> notice = Notice.APP_ELSEWHERE
             entry.isApp -> if (!start(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS))) notice = Notice.NOT_OPENED
-            (entry.isPicture || entry.isVideo || entry.isSound) && onShow(entry) -> Unit
+            (entry.isPicture || entry.isVideo || entry.isSound) && onShow(entry, entries.orEmpty()) -> Unit
             else -> openElsewhere(entry)
         }
     }

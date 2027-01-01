@@ -151,6 +151,6 @@ class SitesTest {
         // After the last private tab comes the usual one that was open before, not the one beside it.
         tabs.close(first)
         assertEquals("A", tabs.current.title)
-        assertEquals(listOf("A", usual.title, "B"), tabs.all.map { it.title })
+        assertEquals(listOf("A", "B", usual.title), tabs.all.map { it.title })
     }
 }
