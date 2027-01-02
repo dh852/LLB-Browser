@@ -619,6 +619,13 @@ class BrowserViewModel(
         screen = Screen.REVIEW
     }
 
+    /** A link from another app has come, whatever section is open. */
+    fun showPage() {
+        if (screen == Screen.REVIEW) leaveSection()
+        player.shown = null
+        if (screen != Screen.ONBOARDING) screen = Screen.BROWSER
+    }
+
     /** One step back from a section of the menu. */
     fun leaveSection() {
         if (screen == Screen.REVIEW) {

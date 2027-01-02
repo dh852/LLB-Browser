@@ -14,6 +14,14 @@ fun addressToUrl(input: String): String? {
     return "https://www.google.com/search?q=" + URLEncoder.encode(text, "UTF-8")
 }
 
+/** What another app has shared: the link in the text, or a search for the text. Apps often write words before the link. */
+fun sharedToUrl(text: String): String? {
+    val link = Regex("https?://\\S+", RegexOption.IGNORE_CASE).find(text)?.value?.trimEnd('.', ',', ';', ':', '!', '»', '"', '\'', '”', '>')
+    // A bracket belongs to the link only together with its pair.
+    if (link != null) return if (link.endsWith(')') && '(' !in link) link.dropLast(1) else link
+    return addressToUrl(text.trim().take(300))
+}
+
 /**
  * The same address with "www.", or null if it makes no sense to try it. Some sites answer
  * only there. Subdomains, IP addresses and local names are left alone.

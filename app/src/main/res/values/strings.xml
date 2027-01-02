@@ -439,6 +439,7 @@
     <string name="find_previous">Previous match</string>
     <string name="find_next">Next match</string>
     <string name="find_close">Close search</string>
+    <string name="open_shared">Open in the browser</string>
     <string name="save_to_downloads">Save to downloads</string>
     <string name="saving_shared">Saving…</string>
     <string name="saved_to_downloads">Saved to the downloads of the browser</string>

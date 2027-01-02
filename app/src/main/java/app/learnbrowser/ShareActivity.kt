@@ -42,6 +42,7 @@ import app.learnbrowser.files.Folder
 import app.learnbrowser.files.Load
 import app.learnbrowser.files.Loader
 import app.learnbrowser.ui.AppTheme
+import app.learnbrowser.web.sharedToUrl
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -49,12 +50,15 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** The list of apps for a file of this one, which has no need to be saved here again. */
+/** The list of apps for a file or a link of this one, which has no need to get it again. */
 fun shareChooser(context: Context, send: Intent): Intent =
     Intent.createChooser(send, null).putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(context, ShareActivity::class.java)))
 
 /**
- * "Save to downloads" in the list that other apps show for sharing. The reader stays in that app, so there is hardly anything to see.
+ * This app in the list that other apps show for sharing. A link opens in the browser. Files are saved to the downloads,
+ * and the reader stays in that app, so there is hardly anything to see.
+ *
+ * Both are one entry of the list on purpose: with two of them the phone would ask which one is meant before a link opens.
  * The files can be read only while this screen lives.
  */
 class ShareActivity : ComponentActivity() {
@@ -62,6 +66,11 @@ class ShareActivity : ComponentActivity() {
         InterfaceLanguage(this).apply()
         super.onCreate(savedInstanceState)
         val shared = sharedFiles(intent)
+        val link = if (shared.isEmpty()) intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.let { sharedToUrl(it.toString()) } else null
+        if (link != null) {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link), this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return finish()
+        }
         setContent {
             // A picture is saved before anything could be read here.
             var isLong by remember { mutableStateOf(false) }

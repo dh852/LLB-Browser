@@ -37,6 +37,21 @@ class ShareActivityTest {
     }
 
     @Test
+    fun `a shared link opens in the browser and nothing is saved`() {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Chapter 13 https://ficbook.net/readfic/1/2#part_content")
+        val activity = Robolectric.buildActivity(ShareActivity::class.java, send).create().get()
+        assertTrue(activity.isFinishing)
+        val next = shadowOf(app).nextStartedActivity
+        assertEquals(MainActivity::class.java.name, next.component?.className)
+        assertEquals("https://ficbook.net/readfic/1/2#part_content", next.dataString)
+        // One entry for each kind, otherwise the phone asks which one is meant.
+        for (type in listOf("text/plain", "image/png")) {
+            val found = app.packageManager.queryIntentActivities(Intent(Intent.ACTION_SEND).setType(type).setPackage(app.packageName), 0)
+            assertEquals(type, 1, found.size)
+        }
+    }
+
+    @Test
     fun `files of this app cannot be taken out through it`() {
         val evil = send("content://${app.packageName}.files/private/diary.txt", "file:///data/data/${app.packageName}/files/private/diary.txt", "content://0@${app.packageName}.files/x", "content://gallery/1")
         assertEquals(listOf("content://gallery/1"), app.sharedFiles(evil).map { it.toString() })

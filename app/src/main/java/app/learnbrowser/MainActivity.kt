@@ -53,7 +53,9 @@ class MainActivity : ComponentActivity() {
     private fun open(intent: Intent) {
         if (intent.action == OPEN_DOWNLOADS) return model.openDownloads(intent.getStringExtra(FOLDER)?.let(Folder::parse) ?: Folder.MAIN)
         val file = intent.data?.takeIf { it.scheme == "content" }
-        if (file != null) model.addBook(file) else linkToOpen = linkFrom(intent)
+        if (file != null) return model.addBook(file)
+        linkToOpen = linkFrom(intent) ?: return
+        model.showPage()
     }
 
     private fun linkFrom(intent: Intent): String? =

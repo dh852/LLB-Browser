@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
 import app.learnbrowser.R
+import app.learnbrowser.shareChooser
 
 private const val GUIDE = "file:///android_asset/guide/"
 
@@ -47,7 +48,7 @@ internal fun guideText(context: Context, language: String, dark: Boolean): Strin
 private fun share(context: Context, link: String) {
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link)
     try {
-        context.startActivity(Intent.createChooser(send, null))
+        context.startActivity(shareChooser(context, send))
     } catch (_: ActivityNotFoundException) {
         // Nothing to send with. The address is also written on the page.
     }

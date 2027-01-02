@@ -105,7 +105,13 @@ PATCHES = {
         ("AndroidView({ full.view.apply { (parent as? ViewGroup)?.removeView(this) } }, Modifier.fillMaxSize())", "ViewHost(full.view)"),
         cut(r"^/\*\* Without the bars of the system", r"^@Composable\nfun PlayerSettings"),
     ],
+    "ui/GuideScreen": [
+        ("shareChooser(context, send)", "Intent.createChooser(send, null)"),
+        ("import app.learnbrowser.shareChooser\n", ""),
+    ],
     "ui/AddressBar": [
+        ("shareChooser(context, send)", "Intent.createChooser(send, null)"),
+        ("import app.learnbrowser.shareChooser\n", ""),
         (r"re:    context\.getSystemService\(ClipboardManager.*\n", "    platform.UIKit.UIPasteboard.generalPasteboard.string = text\n"),
         (r"re:(?s)    // Newer versions of Android show what was copied themselves\..*?\n    \}\n", "    Toast.makeText(context, R.string.link_copied, Toast.LENGTH_SHORT).show()\n"),
     ],

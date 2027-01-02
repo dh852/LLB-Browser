@@ -27,4 +27,12 @@ class AddressTest {
         assertEquals("a.com" to "/%zz", displayAddress("https://a.com/%zz"))
         assertEquals("a.com" to "?u=b", displayAddress("https://a.com?u=b"))
     }
+
+    @Test
+    fun `a link is found in a shared text`() {
+        assertEquals("https://a.com/b", app.learnbrowser.web.sharedToUrl("Look (https://a.com/b)."))
+        assertEquals("https://en.wikipedia.org/wiki/Rest_(music)", app.learnbrowser.web.sharedToUrl("https://en.wikipedia.org/wiki/Rest_(music)"))
+        assertEquals("https://a.com/", app.learnbrowser.web.sharedToUrl("«Title»\nhttps://a.com/"))
+        assertEquals("https://www.google.com/search?q=two+words", app.learnbrowser.web.sharedToUrl("two words"))
+    }
 }

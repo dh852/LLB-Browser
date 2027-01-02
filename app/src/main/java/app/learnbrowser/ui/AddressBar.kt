@@ -66,6 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.learnbrowser.R
+import app.learnbrowser.shareChooser
 import app.learnbrowser.books.BookPages
 import app.learnbrowser.web.addressToUrl
 import app.learnbrowser.web.displayAddress
@@ -271,7 +272,7 @@ private fun copyLink(context: Context, url: String) {
 private fun share(context: Context, url: String, title: String) {
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url).putExtra(Intent.EXTRA_SUBJECT, title)
     try {
-        context.startActivity(Intent.createChooser(send, null))
+        context.startActivity(shareChooser(context, send))
     } catch (_: ActivityNotFoundException) {
     }
 }
