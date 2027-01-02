@@ -1,5 +1,10 @@
 package app.learnbrowser.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,6 +18,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -53,7 +59,7 @@ fun AloudBar(model: AloudModel, onClose: () -> Unit) {
     model.state?.let { last = it }
     var sheet by remember { mutableStateOf<AloudSheet?>(null) }
     AloudControls(
-        last, model.speed, model.reserve, model::toggle, model::skip, model::goTo, { sheet = AloudSheet.SPEED }, { sheet = AloudSheet.VOICE }, onClose,
+        last, model.speed, model.reserve.takeIf { !model.isReserveHidden }, model::hideReserve, model::toggle, model::skip, model::goTo, { sheet = AloudSheet.SPEED }, { sheet = AloudSheet.VOICE }, onClose,
     )
     val open = sheet ?: return
     ModalBottomSheet({ sheet = null }, Modifier.statusBarsPadding(), sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -66,18 +72,26 @@ fun AloudBar(model: AloudModel, onClose: () -> Unit) {
 
 @Composable
 fun AloudControls(
-    state: AloudState, speed: Float, reserve: ComputerVoice.Problem?, onToggle: () -> Unit, onSkip: (Float) -> Unit, onGoTo: (Float) -> Unit,
+    state: AloudState, speed: Float, reserve: ComputerVoice.Problem?, onHideReserve: () -> Unit, onToggle: () -> Unit, onSkip: (Float) -> Unit, onGoTo: (Float) -> Unit,
     onSpeed: () -> Unit, onVoice: () -> Unit, onClose: () -> Unit,
 ) = Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
     Column(Modifier.padding(horizontal = 12.dp).padding(top = 4.dp, bottom = 6.dp)) {
         if (state.failed) {
             Text(stringResource(R.string.aloud_failed), Modifier.padding(4.dp), MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
-        if (reserve != null) {
-            Text(
-                stringResource(if (reserve == ComputerVoice.Problem.OFF) R.string.aloud_computer_off else R.string.aloud_computer_no_voice),
-                Modifier.padding(4.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
-            )
+        // The text stays while the message goes away.
+        var reason by remember { mutableStateOf(reserve) }
+        if (reserve != null) reason = reserve
+        AnimatedVisibility(reserve != null, enter = expandVertically(Motion.quick()) + fadeIn(Motion.fade()), exit = shrinkVertically(Motion.quick()) + fadeOut(Motion.fade())) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(if (reason == ComputerVoice.Problem.OFF) R.string.aloud_computer_off else R.string.aloud_computer_no_voice),
+                    Modifier.weight(1f).padding(4.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                )
+                IconButton(onHideReserve) {
+                    Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close_panel), Modifier.size(20.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
         /** Where the finger holds the slider. */
         var held by remember { mutableStateOf<Float?>(null) }

@@ -85,6 +85,15 @@ class AloudModel(
     /** Why another voice than the chosen one is reading, or null. */
     var reserve by mutableStateOf<ComputerVoice.Problem?>(null)
         private set
+
+    /** The reader has closed the message about [reserve]; it may come back the next time the player is opened. */
+    var isReserveHidden by mutableStateOf(false)
+        private set
+
+    fun hideReserve() {
+        isReserveHidden = true
+    }
+
     val hasComputer get() = computer?.isKnown == true
 
     private val reader = ReadAloud(
@@ -104,6 +113,7 @@ class AloudModel(
         language = found
         held = false
         reserve = null
+        if (state == null) isReserveHidden = false
         reader.start(text.copy(language = language), speed)
         AloudService.start(context, reader)
     }
