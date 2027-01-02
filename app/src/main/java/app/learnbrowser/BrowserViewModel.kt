@@ -228,14 +228,14 @@ class BrowserViewModel(
     private val languageFinder = LanguageFinder()
     val aloud = AloudModel(application, viewModelScope, settings, aloudPack, computerVoice, worldVoice, finder = languageFinder) { listOfNotNull(languages?.target, languages?.native) }
 
-    val pictures = PicturesModel(application, viewModelScope, io, onOffer = ::offerFile)
+    val pictures = PicturesModel(application, viewModelScope, io, onOffer = ::offerFile, onSee = { files.see(it) })
     val player = PlayerModel(
         application, viewModelScope, io, settings, pageTranslator, languageFinder, { languages }, { learningWords }, onWord = ::openPopup, onClose = ::closePopup,
     )
     val files: FilesModel = FilesModel(application, viewModelScope, io, onBook = ::addBook) { entry, others ->
         when {
             entry.isPicture -> pictures.open(entry, others)
-            player.isOn && PagePlayer.isSupported -> player.shown = entry
+            player.isOn && PagePlayer.isSupported -> player.show(entry, others)
             else -> return@FilesModel false
         }
         true

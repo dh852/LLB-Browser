@@ -1,6 +1,6 @@
 # Small changes in the shared files. The first part goes over all of them.
 DEAD = ("ContentValues FilterInputStream ClipData ClipboardManager DownloadManager Handler Looper Message Color Manifest PackageManager ContextCompat LifecycleEventEffect "
-        "Lifecycle LocalView LocalConfiguration MediaServer MainActivity MessageFormat BufferedInputStream DataInputStream ViewConfiguration ViewGroup").split()
+        "Lifecycle LocalView LocalConfiguration LocalPlayer MainActivity MessageFormat BufferedInputStream DataInputStream ViewConfiguration ViewGroup").split()
 EVERYWHERE = [
     (r"(?m)^import (?!androidx\.compose)\S+\.(" + "|".join(DEAD) + r")\n|^import androidx\.compose\.ui\.platform\.(LocalView|LocalConfiguration)\n|^import android\.provider\..*\n", ""),
     (r"(?<![\w.])String\.format\(", "formatted("),

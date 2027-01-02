@@ -84,7 +84,7 @@ internal fun PictureOverlay(pictures: PicturesModel) {
         }
     }
     if (pictures.isLoading) Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-    pictures.shown?.let { PictureViewer(pictures.album, it, pictures::close) }
+    pictures.shown?.let { PictureViewer(pictures.album, it, pictures::see, pictures::close) }
 }
 
 @Composable
@@ -105,8 +105,9 @@ internal fun PictureMenu(picture: PagePicture, onDownload: () -> Unit, onShow: (
 
 /** The picture on the whole screen. Two fingers make it bigger, and so does a double tap; a swipe to the side leads to the next one of the [album]. */
 @Composable
-private fun PictureViewer(album: List<Uri>, first: Uri, onClose: () -> Unit) = Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+private fun PictureViewer(album: List<Uri>, first: Uri, onSee: (Uri) -> Unit, onClose: () -> Unit) = Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
     val pager = rememberPagerState(album.indexOf(first).coerceAtLeast(0)) { album.size }
+    LaunchedEffect(pager.settledPage) { album.getOrNull(pager.settledPage)?.let(onSee) }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         // The neighbours are read beforehand, so that they are there when the finger moves.
         HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, pageSpacing = 16.dp, key = { album[it].toString() }) {

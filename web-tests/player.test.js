@@ -527,3 +527,86 @@ test("YouTube's captions are read with the mark of its own player", async () => 
   await until(() => page.evaluate(`getComputedStyle((${host})()).visibility === 'hidden'`));
   assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.caption-window')).display), 'none');
 });
+
+/** A page over a film that the app plays. */
+async function stand(tag = 'video', changes = {}) {
+  const name = `/${'fedcba9876543210'.repeat(2)}/`;
+  pages[name] = { html: `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>film.mkv</title><style>html,body{margin:0;background:transparent}</style><${tag} data-app></${tag}>` };
+  const { page, sent } = await open('<p>x</p>', { fills: true, ...changes });
+  await page.goto(site + name);
+  await until(() => sent.some((message) => message.action === 'hello'));
+  const tell = (message) => page.evaluate((text) => window.__tell(JSON.parse(text)), JSON.stringify(message));
+  const state = { type: 'media', time: 1, seek: 0, duration: 100, paused: false, moves: false, ended: false, speed: 1, ready: 20, width: 1600, height: 900 };
+  const play = (more) => tell({ ...state, ...more });
+  await play();
+  await until(() => inside(page, () => true));
+  // The buttons slide to their places.
+  await pause(300);
+  const asked = (action) => sent.filter((message) => message.type === 'media' && message.action === action);
+  return { page, sent, tell, play, asked };
+}
+
+test('a film that the app plays behind the page has the same buttons', async () => {
+  const { page, play, asked } = await stand();
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('video')).backgroundColor), 'rgba(0, 0, 0, 0)');
+  await press(page, 'forward');
+  await until(() => asked('seek').length);
+  assert.deepEqual([asked('seek')[0].time, asked('seek')[0].number], [11, 1]);
+  // An answer from before the jump does not move the bar back.
+  await play({ time: 1.2 });
+  const time = () => page.evaluate(() => document.querySelector('video').currentTime);
+  assert.equal(await time(), 11);
+  await play({ time: 11.5, seek: 1 });
+  assert.equal(await time(), 11.5);
+  await play({ time: 12, seek: 1, moves: true });
+  await pause(300);
+  assert.ok(await time() > 12.2);
+  await press(page, 'pause');
+  await until(() => asked('pause').length);
+  assert.equal(await page.evaluate(() => document.querySelector('video').paused), true);
+});
+
+test('subtitles inside of a film come while it plays, with the translation of the film itself or of the app', async () => {
+  const { page, tell, play, asked } = await stand('video', { lines: 2 });
+  await tell({ type: 'track', key: 'inside 3', name: '', language: 'en' });
+  await tell({ type: 'cues', key: 'inside 3', cues: [[0, 5, 'Hello <i>there</i>']] });
+  await until(async () => (await line(page, 'first')) === 'Hello there' && (await line(page, 'second')) === 'RU Hello there');
+  await tell({ type: 'track', key: 'inside 4', name: 'Full', language: 'ru' });
+  await tell({ type: 'cues', key: 'inside 4', cues: [[0, 5, 'Привет']] });
+  await until(async () => (await line(page, 'first')) === 'Hello there' && (await line(page, 'second')) === 'Привет');
+  await tell({ type: 'cues', key: 'inside 3', cues: [[5, 9, 'Good bye']] });
+  await play({ time: 6 });
+  await until(async () => (await line(page, 'first')) === 'Good bye');
+  await tell({ type: 'sounds', sounds: [{ language: 'ru', name: '', isOn: true }, { language: 'en', name: 'Original', isOn: false }] });
+  await press(page, 'subtitles');
+  await inside(page, (root) => [...root.querySelectorAll('.panel button')].find((element) => element.textContent === 'English (Original)').click());
+  await until(() => asked('sound').length);
+  assert.equal(asked('sound')[0].index, 1);
+});
+
+test('two fingers make the picture bigger and it stays so', async () => {
+  const { page, asked, play } = await stand();
+  const touch = (type, ...points) => page._client().send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+  await touch('touchStart', [180, 350], [220, 350]);
+  await touch('touchMove', [140, 350], [260, 350]);
+  await touch('touchEnd');
+  await until(() => asked('zoom').length);
+  const last = () => asked('zoom').at(-1);
+  assert.ok(Math.abs(last().scale - 3) < 0.01 && Math.abs(last().x) < 0.01, JSON.stringify(last()));
+  // One finger moves it, but not past its edge: 400 * (3 - 1) / 2 is the whole way.
+  await touch('touchStart', [300, 350]);
+  await touch('touchMove', [200, 350]);
+  await touch('touchEnd');
+  await until(() => last().x < 0);
+  assert.ok(Math.abs(last().x + 0.25) < 0.01, JSON.stringify(last()));
+  for (let i = 0; i < 5; i++) { await touch('touchStart', [390, 350]); await touch('touchMove', [10, 350]); await touch('touchEnd'); }
+  await until(() => Math.abs(last().x + 1) < 0.01);
+  const count = asked('zoom').length;
+  await play({ time: 30 });
+  await pause(200);
+  assert.equal(asked('zoom').length, count);
+  assert.equal(await inside(page, (root) => root.querySelector('[aria-label=usual_size]').textContent), '300%');
+  await press(page, 'usual_size');
+  await until(() => last().scale === 1);
+  assert.equal(last().x, 0);
+});

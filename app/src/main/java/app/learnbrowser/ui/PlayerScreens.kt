@@ -1,21 +1,22 @@
 package app.learnbrowser.ui
 
-import android.annotation.SuppressLint
 import android.content.pm.ActivityInfo
 import android.view.ViewGroup
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -33,17 +34,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.learnbrowser.BrowserViewModel
 import app.learnbrowser.PlayerModel
 import app.learnbrowser.R
 import app.learnbrowser.files.Area
 import app.learnbrowser.files.Entry
-import app.learnbrowser.web.MediaServer
+import app.learnbrowser.web.LocalPlayer
 import app.learnbrowser.web.PagePlayer
 
 /** What lies over all sections: a video on the whole screen and a file from the downloads. */
@@ -115,31 +120,31 @@ private fun WholeScreen(player: PlayerModel, content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().background(Color.Black)) { content() }
 }
 
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun LocalMedia(entry: Entry, player: PlayerModel, onBroken: () -> Unit) {
+private fun LocalMedia(entry: Entry, player: PlayerModel, onElsewhere: () -> Unit) {
     val context = LocalContext.current
-    val address = entry.address ?: return
-    val server = remember { runCatching { MediaServer(context, address, entry.name, entry.type) }.getOrNull() } ?: return onBroken()
-    DisposableEffect(server) { onDispose { server.close() } }
-    AndroidView(
-        {
-            WebView(it).apply {
-                setBackgroundColor(android.graphics.Color.BLACK)
-                settings.javaScriptEnabled = true
-                settings.mediaPlaybackRequiresUserGesture = false
-                webViewClient = object : WebViewClient() {
-                    // The page has no links, so whatever wants to leave it is a mistake.
-                    override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest) = true
-                }
-                PagePlayer.join(this) { message, isMain, reply ->
-                    if (message.optString("type") == "broken") onBroken() else player.hear(message, isMain, isLocal = true, reply)
-                }
-                loadUrl(server.page)
-            }
-        },
-        Modifier.fillMaxSize(), onRelease = WebView::destroy,
-    )
+    if (entry.address == null) return
+    var isBroken by remember { mutableStateOf(false) }
+    val screen = remember {
+        LocalPlayer(context, entry, LocalPlayer.besideOf(entry, player.others), player.target, player) { problem ->
+            if (problem == LocalPlayer.Problem.NOT_PLAYED) isBroken = true else Toast.makeText(context, R.string.media_no_sound, Toast.LENGTH_LONG).show()
+        }
+    }
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(screen) {
+        // Sounds go on in the background, a video that is not seen does not.
+        val watcher = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP && !entry.isSound) screen.pause() }
+        owner.lifecycle.addObserver(watcher)
+        onDispose { owner.lifecycle.removeObserver(watcher) }
+    }
+    AndroidView({ screen }, Modifier.fillMaxSize(), onRelease = LocalPlayer::close)
+    if (isBroken) Column(
+        Modifier.fillMaxSize().background(Color.Black).padding(32.dp), Arrangement.spacedBy(16.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
+    ) {
+        Text(entry.name, color = Color.White, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        Text(stringResource(R.string.media_not_played), color = Color.White, textAlign = TextAlign.Center)
+        Button(onElsewhere) { Text(stringResource(R.string.open_elsewhere)) }
+    }
 }
 
 @Composable

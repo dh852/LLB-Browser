@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -426,6 +427,10 @@ fun BrowserScreen(model: BrowserViewModel, linkToOpen: String?, onLinkOpened: ()
                         BarButton(R.drawable.ic_home, R.string.home, enabled = url.isNotEmpty()) { newAddress = null; web.openStart() }
                     }
                     BarButton(R.drawable.ic_chat, R.string.chat) { model.closePopup(); model.chatOpen = true }
+                    Box {
+                        BarButton(R.drawable.ic_downloads, if (model.files.fresh.hasDot) R.string.downloads_new else R.string.downloads) { model.closePopup(); model.openDownloads() }
+                        if (model.files.fresh.hasDot) Box(Modifier.align(Alignment.BottomEnd).padding(8.dp).size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+                    }
                     Box(Modifier.onGloballyPositioned { tabsButton = it.boundsInRoot() }) {
                         TabsButton(
                             tabs.all.count { it.isPrivate == tab.isPrivate }, onCloseTab = closeTab, onNewTab = growNewTab,
@@ -522,7 +527,6 @@ internal fun MenuItems(
     Item(R.drawable.ic_book, stringResource(R.string.books), model::openBooks)
     if (onBookmark != null) Item(R.drawable.ic_star_border, stringResource(R.string.add_bookmark), onBookmark)
     Item(R.drawable.ic_history, stringResource(R.string.history), model::openHistory)
-    Item(R.drawable.ic_download, stringResource(R.string.downloads)) { model.openDownloads() }
     Item(R.drawable.ic_settings, stringResource(R.string.settings)) { model.openSettings() }
 }
 

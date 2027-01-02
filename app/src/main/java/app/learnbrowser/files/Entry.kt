@@ -52,11 +52,15 @@ data class Entry(
     val key get() = place.toString()
     val isBook get() = !isFolder && isBook(name, type)
     val isPicture get() = type.startsWith("image/") && type != "image/svg+xml"
-    val isSound get() = type.startsWith("audio/")
-    val isVideo get() = type.startsWith("video/")
+    val isSound get() = !isVideo && (type.startsWith("audio/") || type == "application/ogg" || ending in SOUNDS)
+    val isVideo get() = type.startsWith("video/") || ending in VIDEOS
+    private val ending get() = if (isFolder) "" else name.substringAfterLast('.', "").lowercase()
     val isApp get() = type == APP_TYPE || name.endsWith(".apk", ignoreCase = true)
 
     companion object {
+        /** Phones do not know the types of all of them. */
+        private val VIDEOS = "mp4 m4v mkv webm avi mov 3gp 3g2 ts m2ts mts mpg mpeg vob flv f4v ogv wmv asf divx".split(' ').toSet()
+        private val SOUNDS = "mp3 m4a m4b aac ogg oga opus flac wav wma amr ac3 eac3 dts aif aiff mka mid midi ape".split(' ').toSet()
         private const val APP_TYPE = "application/vnd.android.package-archive"
         private val BOOK_NAME = Regex("\\.(epub|fb2|fb2\\.zip)$", RegexOption.IGNORE_CASE)
 

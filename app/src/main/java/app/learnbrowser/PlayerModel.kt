@@ -57,6 +57,18 @@ class PlayerModel(
     /** A video or a sound from the downloads. */
     var shown by mutableStateOf<Entry?>(null)
 
+    /** The files of its folder: there may be subtitles among them. */
+    var others = emptyList<Entry>()
+        private set
+
+    /** The language that is being learned. A film can have several voices. */
+    val target get() = languages()?.target?.code
+
+    fun show(entry: Entry, others: List<Entry>) {
+        this.others = others
+        shown = entry
+    }
+
     /** The player waits for a file with subtitles. */
     var fileWanted by mutableStateOf<((JSONObject) -> Unit)?>(null)
         private set
@@ -115,6 +127,7 @@ class PlayerModel(
         val words = learning().flatMap { listOfNotNull(it.word, it.base) }.map { it.lowercase() }.distinct()
         val texts = JSONObject()
         for ((name, text) in TEXTS) texts.put(name, application.getString(text))
+        if (isLocal) texts.put("no_subtitles", application.getString(R.string.subtitles_none_in_file))
         return JSONObject().put("type", "setup").put("isOn", (isOn || isLocal) && pair != null).put("lines", lines).put("speed", settings.playerSpeed.toString().toDouble())
             .put("native", pair?.native?.code).put("target", pair?.target?.code).put("ui", application.resources.configuration.locales[0].language)
             .put("words", JSONArray(words)).put("texts", texts).put("fills", isLocal)
@@ -194,7 +207,7 @@ class PlayerModel(
             "off" to R.string.subtitles_off, "one_line" to R.string.subtitles_one, "two_lines" to R.string.subtitles_two,
             "no_subtitles" to R.string.subtitles_none, "not_loaded" to R.string.subtitles_failed, "first_line" to R.string.subtitles_first,
             "second_line" to R.string.subtitles_second, "app_translation" to R.string.subtitles_app, "open_file" to R.string.subtitles_file,
-            "automatic" to R.string.subtitles_automatic,
+            "automatic" to R.string.subtitles_automatic, "sound_language" to R.string.player_sound, "unknown_language" to R.string.subtitles_unknown, "usual_size" to R.string.player_usual_size,
         )
 
         /** Old Russian subtitles are often not in UTF-8. */

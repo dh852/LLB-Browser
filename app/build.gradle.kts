@@ -42,6 +42,10 @@ dependencies {
     implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.webkit:webkit:1.18.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.1")
+    implementation("androidx.media3:media3-exoplayer:1.11.2")
+    // Sounds that phones often cannot decode, see tools/build-ffmpeg.sh.
+    implementation(files("libs/ffmpeg-sound.jar"))
+    implementation("androidx.media3:media3-decoder:1.11.2")
     implementation("com.google.mlkit:translate:17.0.3")
     implementation("com.google.mlkit:language-id:17.0.6")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.11.0")

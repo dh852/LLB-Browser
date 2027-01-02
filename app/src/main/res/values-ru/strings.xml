@@ -107,6 +107,8 @@
     <string name="file_failed">Не скачалось</string>
     <string name="file_waiting">Ждёт очереди или интернета</string>
     <string name="file_running">%1$s из %2$s</string>
+    <string name="file_new">Новый</string>
+    <string name="downloads_new">Загрузки, есть новые файлы</string>
     <string name="file_not_opened">Не удалось открыть файл. Возможно, для него нет приложения.</string>
     <string name="save_file">Скачать файл?</string>
     <string name="save">Скачать</string>
@@ -435,6 +437,12 @@
     <string name="subtitles_second">Язык перевода (нижняя строка)</string>
     <string name="subtitles_app">перевод браузера</string>
     <string name="subtitles_file">Открыть файл субтитров…</string>
+    <string name="subtitles_none_in_file">В этой записи нет встроенных субтитров, и рядом с ней нет файла субтитров с таким же именем. Можно открыть свой файл .srt или .vtt.</string>
+    <string name="player_sound">Язык озвучки</string>
+    <string name="player_usual_size">Вернуть обычный размер</string>
+    <string name="media_not_played">Не получается воспроизвести этот файл: его формат не поддерживается или файл повреждён.</string>
+    <string name="media_no_sound">Телефон не поддерживает формат звука в этом видео.</string>
+    <string name="subtitles_unknown">Язык не указан</string>
     <string name="subtitles_automatic">автоматические</string>
     <string name="subtitles_note">Субтитры берутся с сайта, если они там есть. Нажмите на слово в субтитрах, чтобы остановить видео и увидеть перевод.</string>
     <string name="open_elsewhere">Открыть в другом приложении</string>

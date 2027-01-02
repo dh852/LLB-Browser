@@ -25,6 +25,7 @@ import java.io.IOException
 class PicturesModel(
     private val application: Application, private val scope: CoroutineScope, private val io: CoroutineDispatcher,
     private val pictures: Pictures = Pictures(application), private val onOffer: (FileOffer) -> Unit,
+    private val onSee: (Entry) -> Unit = {},
 ) {
     enum class Notice { FAILED, COPIED }
 
@@ -42,6 +43,7 @@ class PicturesModel(
         private set
     var notice by mutableStateOf<Notice?>(null)
     private var job: Job? = null
+    private var files = emptyList<Entry>()
 
     /** The last picture stays at hand: a second choice from the menu does not load it again. */
     private var last: Pair<PagePicture, File>? = null
@@ -68,7 +70,13 @@ class PicturesModel(
 
     /** From the downloads, where [entries] lie next to it. */
     fun open(entry: Entry, entries: List<Entry>) {
+        files = entries
         view(entry.address ?: return, entries.filter { it.isPicture }.mapNotNull { it.address })
+    }
+
+    /** The reader has leafed to this one. */
+    fun see(picture: Uri) {
+        files.firstOrNull { it.address == picture }?.let(onSee)
     }
 
     private fun view(picture: Uri, others: List<Uri> = emptyList()) {

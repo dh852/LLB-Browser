@@ -325,7 +325,7 @@ private fun Entries(
             if (chosen == null) {
                 item(key = "device") {
                     FileTile(
-                        stringResource(R.string.device_downloads), files.deviceTile?.let { things(it.count) }.orEmpty(), Modifier.animateItem(),
+                        stringResource(R.string.device_downloads), files.deviceTile?.let { things(it.count) }.orEmpty(), Modifier.animateItem(), isFresh = files.isFresh(Entry(Folder.DEVICE, "", true)),
                         onClick = { withDevice { files.go(Folder.DEVICE) } },
                     ) { FolderFace(files.deviceTile?.inside.orEmpty(), R.drawable.ic_download) }
                 }
@@ -369,7 +369,7 @@ private fun Entries(
                     else -> Formatter.formatShortFileSize(context, entry.size)
                 },
                 Modifier.animateItem(),
-                isChosen = if (chosen == null || !entry.isOwn) null else entry.key in chosen,
+                isChosen = if (chosen == null || !entry.isOwn) null else entry.key in chosen, isFresh = files.isFresh(entry),
                 onClick = {
                     when {
                         chosen != null && !entry.isOwn -> Toast.makeText(context, R.string.foreign_file, Toast.LENGTH_LONG).show()

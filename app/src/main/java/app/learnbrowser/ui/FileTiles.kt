@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -49,7 +50,7 @@ import kotlinx.coroutines.withContext
 /** A square with a picture or an icon, and the name below. [isChosen] is null while nothing is being chosen. */
 @Composable
 internal fun FileTile(
-    name: String, note: String, modifier: Modifier = Modifier, isChosen: Boolean? = null,
+    name: String, note: String, modifier: Modifier = Modifier, isChosen: Boolean? = null, isFresh: Boolean = false,
     onClick: () -> Unit, onLongClick: (() -> Unit)? = null, menu: (@Composable () -> Unit)? = null, face: @Composable () -> Unit,
 ) = Column(
     modifier.clip(TILE).combinedClickable(role = Role.Button, onLongClick = onLongClick, onClick = onClick),
@@ -57,6 +58,11 @@ internal fun FileTile(
     val edge = if (isChosen == true) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, TILE) else Modifier
     Box(Modifier.fillMaxWidth().aspectRatio(1.35f).then(edge).padding(if (isChosen == true) 5.dp else 0.dp).clip(TILE)) {
         face()
+        if (isFresh && isChosen == null) Text(
+            stringResource(R.string.file_new),
+            Modifier.align(Alignment.TopEnd).padding(8.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
+            color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelMedium,
+        )
         if (isChosen != null) {
             Box(Modifier.align(Alignment.TopEnd).padding(8.dp).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.7f), RoundedCornerShape(6.dp))) {
                 Checkbox(isChosen, onCheckedChange = null, Modifier.padding(2.dp))
@@ -103,7 +109,7 @@ internal fun FileFace(entry: Entry, iconSize: Int = 48) {
         when {
             entry.isFolder -> R.drawable.ic_folder
             entry.isBook -> R.drawable.ic_book
-            entry.type.startsWith("audio/") -> R.drawable.ic_headphones
+            entry.isSound -> R.drawable.ic_headphones
             else -> R.drawable.ic_file
         },
         iconSize,

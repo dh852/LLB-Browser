@@ -16,7 +16,7 @@ aloud/AloudService aloud/Speaker
 data/PhoneEar data/InterfaceLanguage data/LetterSounds data/Pronunciation
 files/DownloadNews files/DownloadService
 ui/GuideScreen ui/SiteRequestDialog
-web/DoubleTap web/GoogleTranslate web/Incognito web/MediaServer web/PagePlayer web/PageSearch web/TabPictures
+web/DoubleTap web/GoogleTranslate web/Incognito web/FileLines web/LocalPlayer web/PagePlayer web/PageSearch web/TabPictures
 """.split()
 
 exec(open(os.path.join(here, "patches.py"), encoding="utf-8").read())

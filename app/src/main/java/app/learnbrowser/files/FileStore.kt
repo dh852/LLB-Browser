@@ -64,16 +64,17 @@ class FileStore(private val context: Context, val downloads: Downloads = Downloa
             val file = File(saved.path ?: continue)
             if (!file.startsWith(home)) continue
             if (file.exists()) {
-                if (!receive(file, Entry.cleanName(saved.name) ?: file.name, Folder.MAIN)) continue
+                if (!receive(file, Entry.cleanName(saved.name) ?: file.name, Folder.MAIN, isFresh = false)) continue
             }
             downloads.remove(saved.id)
         }
     }
 
     /** Puts a fresh file into its place. The folder may be gone meanwhile and is then made again. */
-    fun receive(file: File, name: String, to: Folder) = attempt {
+    fun receive(file: File, name: String, to: Folder, isFresh: Boolean = true) = attempt {
         val place = to.takeUnless { it.area == Area.DEVICE && deviceNeedsPermission } ?: Folder.MAIN
-        shelf(place.area).put(file, place.path, name)
+        val saved = shelf(place.area).put(file, place.path, name)
+        if (isFresh) FreshFiles.of(context).add(place / saved)
     }
 
     /** Puts a copy of a file of the app among the saved ones. */

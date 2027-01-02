@@ -31,6 +31,8 @@
       for (const done of all) done();
     } else if (message.type === 'resume') {
       for (const player of players.values()) player.goOn();
+    } else if (local && local.hear(message)) {
+      // The app that plays the file has said something.
     } else if (answers.has(message.id)) {
       answers.get(message.id)(message);
       answers.delete(message.id);
@@ -200,10 +202,102 @@
     },
   };
 
+  /**
+   * A file of the phone. The app plays it behind this page, because it knows more kinds of files than the browser does,
+   * and the empty element of the page stands for it here: it has the time and the buttons of the real one.
+   */
+  class Local {
+    constructor(media) {
+      this.media = media;
+      this.tracks = [];
+      this.sounds = [];
+      this.seeks = 0;
+      this.state = { time: 0, duration: 0, paused: true, moves: false, ended: false, speed: 1, ready: 0, width: 0, height: 0 };
+      this.at = performance.now();
+      const { state } = this;
+      const tell = (name) => media.dispatchEvent(new Event(name));
+      const put = (name, get, set) => Object.defineProperty(media, name, { get, set, configurable: true });
+      put('paused', () => state.paused);
+      put('ended', () => state.ended);
+      put('duration', () => state.duration || NaN);
+      put('videoWidth', () => state.width);
+      put('videoHeight', () => state.height);
+      put('currentSrc', () => location.href);
+      put('buffered', () => ({ length: 1, start: () => 0, end: () => state.ready }));
+      put('playbackRate', () => state.speed, (speed) => { this.hold(); state.speed = speed; this.do('speed', { speed }); });
+      put('currentTime', () => this.now(), (time) => { this.hold(time); this.do('seek', { time, number: ++this.seeks }); tell('seeking'); });
+      media.play = async () => { this.hold(); state.paused = state.ended = false; this.do('play'); tell('play'); };
+      media.pause = () => { this.hold(); state.paused = true; state.moves = false; this.do('pause'); tell('pause'); };
+      this.do('hello');
+    }
+
+    do(action, more) { send('media', { action, ...more }); }
+
+    /** Between two messages of the app the time goes on by itself. */
+    now() {
+      const { state } = this;
+      const time = state.moves ? state.time + (performance.now() - this.at) / 1000 * state.speed : state.time;
+      return state.duration ? Math.min(state.duration, time) : time;
+    }
+
+    hold(time = this.now()) {
+      this.state.time = time;
+      this.at = performance.now();
+    }
+
+    hear(message) {
+      if (message.type === 'media') this.follow(message);
+      else if (message.type === 'sounds') {
+        this.sounds = message.sounds;
+        for (const player of players.values()) player.renderPanel();
+      } else if (message.type === 'track') this.add(message);
+      else if (message.type === 'cues') this.addCues(message);
+      else if (message.type === 'lines-end') {
+        for (const track of this.tracks) track.finish();
+      } else return false;
+      return true;
+    }
+
+    follow(message) {
+      const { media, state } = this;
+      const wasPaused = state.paused;
+      // What the app said before it heard of the last jump is out of date.
+      const time = message.seek === this.seeks ? message.time : this.now();
+      for (const name of ['duration', 'paused', 'moves', 'ended', 'speed', 'ready', 'width', 'height']) state[name] = message[name];
+      this.hold(time);
+      if (wasPaused !== state.paused) media.dispatchEvent(new Event(state.paused ? 'pause' : 'play'));
+      look(media, true);
+    }
+
+    add({ key, name, language, isForced, isAutomatic, text }) {
+      if (this.tracks.some((track) => track.key === key)) return;
+      const called = language ? languageName(language) : say('unknown_language');
+      const track = { key, language, isForced, isAutomatic, name: name && name !== called ? `${called} (${name})` : called, parts: [], list: text === undefined ? [] : parseLines(text) };
+      const isReady = new Promise((done) => { track.start = done; });
+      track.finish = () => { track.isWhole = true; track.start(); };
+      if (text !== undefined) track.finish();
+      track.cues = async () => { await isReady; return track.list; };
+      this.tracks.push(track);
+      for (const player of players.values()) player.trackCame();
+    }
+
+    /** They come little by little, from the beginning of the file to its end. */
+    addCues({ key, cues }) {
+      const track = this.tracks.find((one) => one.key === key);
+      if (!track) return;
+      track.parts.push(...cues.map(([start, end, text]) => ({ start, end, text: clean(text) })));
+      track.list = tidy(track.parts);
+      track.start();
+      for (const player of players.values()) player.trackGrew(track);
+    }
+  }
+  let local = null;
+
   /** All subtitles that this video has. */
   function tracksOf(media, own) {
     const list = [...own];
     if (youtube.isHere) list.push(...youtube.tracks());
+    if (local) list.push(...local.tracks);
     for (const [i, track] of [...media.textTracks].entries()) {
       if (track.kind !== 'subtitles' && track.kind !== 'captions') continue;
       list.push({
@@ -476,7 +570,9 @@
       const hasSite = !this.isSound && !setup.fills;
       this.swap.hidden = !hasSite;
       this.refuse.hidden = hasSite;
-      this.top = make('div', 'top', this.swap, this.title, this.linesButton, this.speedButton, this.refuse);
+      this.usual = button('', 'usual_size', () => { this.zoomTo(1, 0, 0); this.wake(); }, 'on');
+      this.usual.hidden = true;
+      this.top = make('div', 'top', this.swap, this.title, this.usual, this.linesButton, this.speedButton, this.refuse);
       this.playButton = button('play', 'play', () => this.toggle(), 'play');
       this.middle = make('div', 'middle', button('back', 'back', () => this.hop(-HOPS)), this.playButton, button('forward', 'forward', () => this.hop(HOPS)));
       this.now = make('div', 'time');
@@ -505,7 +601,12 @@
     listen() {
       // The site does not hear about touches of our buttons.
       keepTouches(this.host);
+      this.on = (target, name, action) => {
+        target.addEventListener(name, action);
+        (this.undo = this.undo || []).push(() => target.removeEventListener(name, action));
+      };
       this.surface.addEventListener('click', (event) => this.tap(event));
+      if (setup.fills && !this.isSound) this.listenZoom();
       const drag = () => {
         this.isDragging = true;
         this.wake();
@@ -519,10 +620,6 @@
         if (Number.isFinite(this.media.duration)) this.media.currentTime = this.bar.value / 1000 * this.media.duration;
         this.tick();
       });
-      this.on = (target, name, action) => {
-        target.addEventListener(name, action);
-        (this.undo = this.undo || []).push(() => target.removeEventListener(name, action));
-      };
       for (const name of ['play', 'pause', 'ended', 'seeking']) this.on(this.media, name, () => { this.wake(); this.tick(); });
       this.on(this.media, 'loadedmetadata', () => this.renew());
       this.on(this.media.textTracks, 'addtrack', () => { if (setup.lines > 0 && !this.first) this.startLines(); });
@@ -608,7 +705,7 @@
     spread() {
       const styles = {
         position: 'fixed', left: '0px', top: '0px', right: 'auto', bottom: 'auto', width: '100vw', height: '100vh', 'max-width': 'none', 'max-height': 'none', 'min-width': '0px', 'min-height': '0px',
-        margin: '0px', padding: '0px', border: '0px', transform: 'none', 'object-fit': 'contain', background: 'black', opacity: '1', display: 'block', visibility: 'visible',
+        margin: '0px', padding: '0px', border: '0px', transform: 'none', 'object-fit': 'contain', background: local ? 'transparent' : 'black', opacity: '1', display: 'block', visibility: 'visible',
       };
       for (const [name, value] of Object.entries(styles)) {
         if (this.media.style.getPropertyPriority(name) !== 'important') this.media.style.setProperty(name, value, 'important');
@@ -685,6 +782,63 @@
     showFull() {
       this.fullButton.replaceChildren(picture(this.isFull ? 'small' : 'full'));
       this.wake();
+    }
+
+    // -- The size of the picture: two fingers change it, one moves it, and so it stays until the reader changes it again.
+
+    listenZoom() {
+      this.zoom = { scale: 1, x: 0, y: 0 };
+      this.surface.style.touchAction = 'none';
+      const isOurs = (event) => !event.composedPath().some((element) => element === this.panel || element.localName === 'input');
+      const touched = ({ touches: [a, b] }) => (b ? { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2, width: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) } : { x: a.clientX, y: a.clientY, width: 0 });
+      let last = null;
+      let isMoving = false;
+      const begin = (event) => {
+        // Fingers come and go one by one.
+        last = event.touches.length && isOurs(event) ? touched(event) : null;
+        if (!event.touches.length) isMoving = false;
+      };
+      this.surface.addEventListener('touchstart', begin, { passive: true });
+      for (const name of ['touchend', 'touchcancel']) this.surface.addEventListener(name, begin, { passive: true });
+      this.surface.addEventListener('touchmove', (event) => {
+        if (!last) return;
+        const next = touched(event);
+        const isPinch = next.width > 0 && last.width > 0;
+        if (!isPinch && this.zoom.scale === 1) return;
+        if (!isMoving && !isPinch && Math.hypot(next.x - last.x, next.y - last.y) < 8) return;
+        isMoving = true;
+        event.preventDefault();
+        const scale = Math.min(8, Math.max(1, this.zoom.scale * (isPinch ? next.width / last.width : 1)));
+        // What is under the fingers stays under them.
+        const part = scale / this.zoom.scale;
+        const move = (middle, size, from, to) => to - size / 2 - (from - size / 2 - middle) * part;
+        this.zoomTo(scale, move(this.zoom.x, innerWidth, last.x, next.x), move(this.zoom.y, innerHeight, last.y, next.y));
+        last = next;
+      }, { passive: false });
+      this.on(window, 'resize', () => {
+        // The same place of the picture stays in the middle of the turned screen.
+        const before = this.zoomWidth || innerWidth;
+        const part = this.pictureSize()[0] / before;
+        this.zoomTo(this.zoom.scale, this.zoom.x * part, this.zoom.y * part);
+      });
+    }
+
+    pictureSize() {
+      const { videoWidth: w, videoHeight: h } = this.media;
+      if (!w || !h) return [innerWidth, innerHeight];
+      const fit = Math.min(innerWidth / w, innerHeight / h);
+      return [w * fit, h * fit];
+    }
+
+    zoomTo(scale, x, y) {
+      const [width, height] = this.pictureSize();
+      const limit = (shift, size, room) => { const most = Math.max(0, (size * scale - room) / 2); return Math.min(most, Math.max(-most, shift)); };
+      this.zoom = { scale, x: limit(x, width, innerWidth), y: limit(y, height, innerHeight) };
+      this.zoomWidth = width;
+      this.usual.hidden = scale < 1.01;
+      this.usual.textContent = `${Math.round(scale * 100)}%`;
+      if (local) local.do('zoom', { scale, x: this.zoom.x / innerWidth, y: this.zoom.y / innerHeight });
+      else this.media.style.setProperty('transform', `translate(${this.zoom.x}px, ${this.zoom.y}px) scale(${scale})`, 'important');
     }
 
     // -- What it does.
@@ -843,11 +997,28 @@
         await new Promise((done) => { setTimeout(done, 400); });
       }
       if (this.first || !tracks.length) return;
-      const rank = (track) => (this.own.includes(track) ? 8 : 0) + (base(track.language) === setup.target ? 4 : 0) + (base(track.language) !== setup.native ? 2 : 0) + (track.isAutomatic ? 0 : 1);
+      const rank = (track) => (this.own.includes(track) ? 8 : 0) + (base(track.language) === setup.target ? 4 : 0) + (base(track.language) !== setup.native ? 2 : 0) + (track.isAutomatic ? 0 : 1) - (track.isForced ? 3 : 0);
       const best = [...tracks].sort((a, b) => rank(b) - rank(a))[0];
       await this.chooseFirst(best);
       const native = tracks.find((track) => track !== best && base(track.language) === setup.native && !track.isAutomatic);
       if (native && base(best.language) !== setup.native) await this.chooseSecond(native);
+    }
+
+    /** Subtitles of a file are found while it is already playing. What the reader has chosen stays. */
+    trackCame() {
+      this.renderPanel();
+      if (setup.lines === 0 || this.isChosen) return;
+      clearTimeout(this.choosing);
+      this.choosing = setTimeout(() => { if (!this.isChosen) { this.first = null; this.startLines(); } }, 50);
+    }
+
+    trackGrew(track) {
+      if (track === this.second) this.secondCues = track.list;
+      if (track !== this.first) return;
+      const wasEmpty = !this.firstCues.length;
+      this.firstCues = track.list;
+      this.state = 'ready';
+      if (wasEmpty) this.renderPanel();
     }
 
     async chooseFirst(track) {
@@ -1054,6 +1225,7 @@
           rows.push(make('h4', '', say('first_line')));
           for (const track of tracks) {
             rows.push(this.choice(track.name, isSame(track, this.first), async () => {
+              this.isChosen = true;
               if (setup.lines === 0) this.setLines(1);
               await this.chooseFirst(track);
             }));
@@ -1064,6 +1236,13 @@
           }
         }
         rows.push(this.choice(say('open_file'), false, () => this.openFile()));
+        if (local && local.sounds.length > 1) {
+          rows.push(make('h4', '', say('sound_language')));
+          local.sounds.forEach(({ language, name, isOn }, index) => {
+            const called = language ? languageName(language) : `${index + 1}`;
+            rows.push(this.choice(name ? `${called} (${name})` : called, isOn, () => local.do('sound', { index })));
+          });
+        }
         this.panel.replaceChildren(...rows);
       });
       this.openPanel(this.listOfLines);
@@ -1076,6 +1255,7 @@
       const code = (/[._\- ]([a-z]{2})(?:[-_][A-Za-z]{2,4})?\.\w+$/.exec(file.name) || [])[1] || '';
       const track = { key: `file ${file.name}`, language: code, name: file.name, cues: async () => cues };
       this.own = [track, ...this.own.filter((other) => other.key !== track.key)];
+      this.isChosen = true;
       if (setup.lines === 0) this.setLines(1);
       await this.chooseFirst(track);
     }
@@ -1116,6 +1296,10 @@
   }
   const isOwnPage = location.hostname === '127.0.0.1' && /^\/[0-9a-f]{32}\/$/.test(location.pathname);
   if (isOwnPage) document.addEventListener('error', () => send('broken'), true);
+  if (isOwnPage) document.addEventListener('DOMContentLoaded', () => {
+    const stands = document.querySelector('[data-app]');
+    if (stands) local = new Local(stands);
+  });
   const NAMES = ['playing', 'volumechange', 'loadedmetadata'];
   for (const name of NAMES) document.addEventListener(name, (event) => { if (event.target instanceof HTMLMediaElement) look(event.target); }, true);
 

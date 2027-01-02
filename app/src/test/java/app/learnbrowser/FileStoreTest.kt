@@ -13,6 +13,7 @@ import app.learnbrowser.files.Entry
 import app.learnbrowser.files.FileStore
 import app.learnbrowser.files.FilesModel
 import app.learnbrowser.files.Folder
+import app.learnbrowser.files.FreshFiles
 import app.learnbrowser.files.PrivateLock
 import app.learnbrowser.files.Sorting
 import app.learnbrowser.files.inFolder
@@ -68,6 +69,27 @@ class FileStoreTest {
         }
         assertEquals("first", File(main, "a.txt").readText())
         assertEquals("second", File(main, "Books/English/b.epub").readText())
+    }
+
+    @Test
+    fun `a saved file is new until it is opened, and the dot goes with a look at the list`() {
+        FreshFiles.reset()
+        make("old.txt")
+        val files = FilesModel(app, CoroutineScope(Dispatchers.Unconfined), Dispatchers.Unconfined, onBook = {})
+        store.add("old.txt", Folder.MAIN) { it.writeText("new") }
+        store.add("b.txt", Folder.MAIN / "Books") { it.writeText("new") }
+        assertTrue(files.fresh.hasDot)
+        files.open()
+        assertFalse(files.fresh.hasDot)
+        fun fresh() = files.entries!!.filter(files::isFresh).map { it.name }.toSet()
+        assertEquals(setOf("old (2).txt", "Books"), fresh())
+        store.add("c.txt", Folder.MAIN) { it.writeText("new") }
+        assertFalse("the reader is looking at the list", files.fresh.hasDot)
+        files.see(files.entries!!.first { it.name == "old (2).txt" })
+        assertEquals(setOf("Books"), fresh())
+        files.close()
+        FreshFiles.reset()
+        assertEquals("it is remembered", setOf("MAIN/Books/b.txt", "MAIN/c.txt"), FreshFiles.of(app).state.value.files)
     }
 
     @Test

@@ -36,6 +36,12 @@ class FilesModel(
     private val store = FileStore(application)
     private val loader = Loader.of(application)
     private val lock = PrivateLock(application)
+    private val freshFiles = FreshFiles.of(application)
+    private var isOpen = false
+
+    /** What the reader has not seen yet. */
+    var fresh by mutableStateOf(freshFiles.state.value)
+        private set
     private val prefs = application.getSharedPreferences("files", Context.MODE_PRIVATE)
 
     /** Two moves at once, or a list made in the middle of a move, would show things that are not true. */
@@ -126,9 +132,21 @@ class FilesModel(
         loader.resume()
         scope.launch { loader.loads.collect { loads = it } }
         scope.launch { loader.ended.collect { refresh() } }
+        scope.launch {
+            freshFiles.state.collect {
+                fresh = it
+                // It has come into the list before the eyes of the reader.
+                if (isOpen) freshFiles.look()
+            }
+        }
     }
 
+    /** A folder is as new as what is in it. */
+    fun isFresh(entry: Entry) = if (entry.isFolder) fresh.files.any { Folder.parse(it)?.isIn(entry.place) == true } else entry.key in fresh.files
+
     fun open(at: Folder = Folder.MAIN) {
+        isOpen = true
+        freshFiles.look()
         folder = at
         entries = null
         search = null
@@ -141,6 +159,7 @@ class FilesModel(
 
     /** The private folder is closed again whenever the reader leaves the downloads. */
     fun close() {
+        isOpen = false
         isUnlocked = !hasPin
         if (folder.area == Area.PRIVATE) folder = Folder.MAIN
         entries = null
@@ -235,9 +254,10 @@ class FilesModel(
     val chosenEntries get() = entries.orEmpty().filter { it.key in chosen.orEmpty() }
 
     /** [action] answers with what it could not do. */
-    private fun work(problem: Notice, action: () -> List<Entry>) {
+    private fun work(problem: Notice, what: List<Entry> = emptyList(), action: () -> List<Entry>) {
         if (isBusy) return
         isBusy = true
+        freshFiles.forget(what.map { it.place })
         scope.launch {
             try {
                 turn.withLock {
@@ -252,16 +272,16 @@ class FilesModel(
         }
     }
 
-    fun move(what: List<Entry>, to: Folder) = work(Notice.NOT_MOVED) {
+    fun move(what: List<Entry>, to: Folder) = work(Notice.NOT_MOVED, what) {
         store.move(what, to).also { left -> (what - left.toSet()).filter { it.isFolder }.forEach { followTarget(it.place, to / it.name) } }
     }
-    fun moveToTrash(what: List<Entry>) = work(Notice.NOT_DELETED) { store.moveToTrash(what) }
+    fun moveToTrash(what: List<Entry>) = work(Notice.NOT_DELETED, what) { store.moveToTrash(what) }
     fun restore(what: List<Entry>) = work(Notice.NOT_MOVED) { store.restore(what) }
-    fun delete(what: List<Entry>) = work(Notice.NOT_DELETED) { store.delete(what) }
+    fun delete(what: List<Entry>) = work(Notice.NOT_DELETED, what) { store.delete(what) }
     fun emptyTrash() = work(Notice.NOT_DELETED) { store.emptyTrash(); emptyList() }
 
     fun rename(entry: Entry, name: String) {
-        if (name != entry.name) work(Notice.NAME_TAKEN) {
+        if (name != entry.name) work(Notice.NAME_TAKEN, listOf(entry)) {
             if (!store.rename(entry, name)) return@work listOf(entry)
             if (entry.isFolder) followTarget(entry.place, entry.folder / name)
             emptyList()
@@ -292,8 +312,11 @@ class FilesModel(
         if (!file.isOld) loader.retry(file.id)
     }
 
+    fun see(entry: Entry) = freshFiles.forget(listOf(entry.place))
+
     /** Books open in the reader, other files in other apps. */
     fun openFile(entry: Entry) {
+        see(entry)
         val address = entry.address ?: run {
             notice = Notice.NOT_OPENED
             return

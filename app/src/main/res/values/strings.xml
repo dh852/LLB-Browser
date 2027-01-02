@@ -108,6 +108,8 @@
     <string name="file_failed">Failed</string>
     <string name="file_waiting">Waiting for its turn or for internet</string>
     <string name="file_running">%1$s of %2$s</string>
+    <string name="file_new">New</string>
+    <string name="downloads_new">Downloads, there are new files</string>
     <string name="file_not_opened">Could not open the file. There may be no app for it.</string>
     <string name="save_file">Download this file?</string>
     <string name="save">Download</string>
@@ -432,6 +434,12 @@
     <string name="subtitles_second">Translation language (bottom line)</string>
     <string name="subtitles_app">translated by the browser</string>
     <string name="subtitles_file">Open a subtitle file…</string>
+    <string name="subtitles_none_in_file">This recording has no subtitles inside, and there is no subtitle file with the same name beside it. You can open your own .srt or .vtt file.</string>
+    <string name="player_sound">Language of the sound</string>
+    <string name="player_usual_size">Back to the usual size</string>
+    <string name="media_not_played">The phone cannot play this file: its format is not supported or the file is damaged.</string>
+    <string name="media_no_sound">The phone does not support the sound of this video.</string>
+    <string name="subtitles_unknown">Language not given</string>
     <string name="subtitles_automatic">automatic</string>
     <string name="subtitles_note">Subtitles come from the site if it has them. Tap a word in them to pause the video and see its translation.</string>
     <string name="open_elsewhere">Open in another app</string>

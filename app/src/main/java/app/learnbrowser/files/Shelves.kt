@@ -20,8 +20,8 @@ internal interface Shelf {
     /** Moves something out to [to], which does not exist yet. When it throws, the original is still there. */
     fun take(entry: Entry, to: File)
 
-    /** Moves a file or a folder in. When it throws, the original is still there. */
-    fun put(from: File, path: String, name: String)
+    /** Moves a file or a folder in and gives the name that it has there. When it throws, the original is still there. */
+    fun put(from: File, path: String, name: String): String
 
     fun delete(entry: Entry): Boolean
 }
@@ -83,9 +83,9 @@ internal class DiskShelf(private val context: Context, private val area: Area, v
 
     override fun take(entry: Entry, to: File) = move(file(entry.place), to)
 
-    override fun put(from: File, path: String, name: String) {
+    override fun put(from: File, path: String, name: String): String {
         val folder = file(Folder(area, path)).apply { mkdirs() }
-        move(from, File(folder, freeName(name) { File(folder, it).exists() }))
+        return freeName(name) { File(folder, it).exists() }.also { move(from, File(folder, it)) }
     }
 
     override fun delete(entry: Entry) = file(entry.place).deleteRecursively()
@@ -171,9 +171,12 @@ internal class MediaShelf(private val context: Context, private val downloads: (
         files.forEach { deleteFile(it.first) }
     }
 
-    override fun put(from: File, path: String, name: String) {
+    override fun put(from: File, path: String, name: String): String {
         if (!from.isDirectory) {
-            save(from, path, name)
+            // The system gives another name if this one is taken.
+            return save(from, path, name).let { address ->
+                context.contentResolver.query(address, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+            } ?: name
         } else {
             val saved = ArrayList<Uri>()
             try {
@@ -186,6 +189,7 @@ internal class MediaShelf(private val context: Context, private val downloads: (
                 throw e
             }
             from.deleteRecursively()
+            return name
         }
     }
 
@@ -253,11 +257,12 @@ internal class OldDeviceShelf(private val context: Context, private val root: Fi
         own = own.filterTo(HashSet()) { !Folder(Area.DEVICE, it).isIn(entry.place) }
     }
 
-    override fun put(from: File, path: String, name: String) {
+    override fun put(from: File, path: String, name: String): String {
         val folder = if (path.isEmpty()) root else File(root, path)
         val to = File(folder, freeName(name) { File(folder, it).exists() })
         move(from, to)
         own = own + to.walk().filter { it.isFile }.map { it.relativeTo(root).path }
+        return to.name
     }
 
     override fun delete(entry: Entry): Boolean {

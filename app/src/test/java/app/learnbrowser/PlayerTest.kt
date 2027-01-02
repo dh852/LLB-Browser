@@ -9,12 +9,16 @@ import app.learnbrowser.data.LanguageFinder
 import app.learnbrowser.data.QuickTranslator
 import app.learnbrowser.data.Settings
 import app.learnbrowser.web.LearningWord
-import app.learnbrowser.web.MediaServer
+import app.learnbrowser.files.Entry
+import app.learnbrowser.files.Folder
+import app.learnbrowser.web.FileLines
+import app.learnbrowser.web.Line
+import app.learnbrowser.web.LinesTrack
+import app.learnbrowser.web.LocalPlayer
 import app.learnbrowser.web.PageText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.json.JSONObject
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -25,8 +29,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import java.io.File
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 
 @RunWith(RobolectricTestRunner::class)
 class PlayerTest {
@@ -117,23 +119,37 @@ class PlayerTest {
         assertFalse(answers.last().has("text"))
     }
 
+    private fun linesOf(name: String): Pair<List<LinesTrack>, Map<Int, List<Line>>> {
+        val file = File(app.cacheDir, name).apply { writeBytes(PlayerTest::class.java.getResourceAsStream("/$name")!!.readBytes()) }
+        var tracks = emptyList<LinesTrack>()
+        val lines = mutableMapOf<Int, List<Line>>()
+        file.inputStream().use { source -> FileLines(source.channel, { tracks = it }, { id, more -> lines[id] = lines[id].orEmpty() + more }).read() }
+        return tracks to lines
+    }
+
     @Test
-    fun `a file of the phone is given in parts and only to who knows the address`() {
-        val bytes = ByteArray(200_000) { (it % 251).toByte() }
-        val file = File(app.cacheDir, "a.mp4").apply { writeBytes(bytes) }
-        MediaServer(app, Uri.fromFile(file), "A <b>.mp4", "video/mp4").use { server ->
-            fun get(address: String, range: String? = null) = (URL(address).openConnection() as HttpURLConnection).apply { range?.let { setRequestProperty("Range", it) } }
-            val page = get(server.page).inputStream.bufferedReader().readText()
-            assertTrue(page.contains("<title>A &lt;b>.mp4</title>") && page.contains("<video src=file"))
-            get(server.page + "file").run { assertEquals(200, responseCode); assertArrayEquals(bytes, inputStream.readBytes()) }
-            get(server.page + "file", "bytes=150000-").run {
-                assertEquals(206, responseCode)
-                assertEquals("bytes 150000-199999/200000", getHeaderField("Content-Range"))
-                assertArrayEquals(bytes.copyOfRange(150_000, 200_000), inputStream.readBytes())
-            }
-            get(server.page + "file", "bytes=10-19").run { assertArrayEquals(bytes.copyOfRange(10, 20), inputStream.readBytes()) }
-            assertEquals(416, get(server.page + "file", "bytes=200000-").responseCode)
-            assertEquals(404, get(server.page.substringBeforeLast('/').dropLast(3) + "/file").responseCode)
+    fun `subtitles inside of films are read`() {
+        for (name in listOf("lines.mkv", "lines.mp4")) {
+            val (tracks, lines) = linesOf(name)
+            assertEquals(name, listOf("en", "ru"), tracks.map { it.language })
+            assertEquals(name, listOf("Hello there.", "Good bye."), lines[tracks[0].id]!!.map { it.text })
+            assertEquals(name, listOf("Привет.", "Пока."), lines[tracks[1].id]!!.map { it.text })
+            lines[tracks[0].id]!![1].run { assertEquals(name, 1.5, start, 0.01); assertEquals(name, 2.5, end, 0.01) }
         }
+        assertEquals("Full", linesOf("lines.mkv").first[0].name)
+    }
+
+    @Test
+    fun `files with subtitles beside a film are found`() {
+        fun file(name: String) = Entry(Folder.MAIN, name, false)
+        val all = listOf("Film.mkv", "Film.srt", "film.en.SRT", "Film 2.srt", "Filming.srt", "Film.txt").map(::file)
+        assertEquals(listOf("Film.srt", "film.en.SRT", "Film 2.srt"), LocalPlayer.besideOf(all[0], all).map { it.name })
+        assertEquals("en", LocalPlayer.languageBetween("Film.mkv", "Film.en.srt"))
+        assertEquals("ru", LocalPlayer.languageBetween("Film.mkv", "Film.rus.srt"))
+        assertEquals("", LocalPlayer.languageBetween("I am.mkv", "I am.srt"))
+        for (name in listOf("a.mkv", "a.AVI", "a.ts", "a.flv")) assertTrue(name, file(name).isVideo)
+        for (name in listOf("a.opus", "a.m4b", "a.amr", "a.flac")) assertTrue(name, file(name).isSound)
+        assertFalse(file("a.txt").isSound || file("a.txt").isVideo)
+        assertTrue(LocalPlayer.html("A <b>.mp4", false).contains("<title>A &lt;b>.mp4</title>"))
     }
 }
