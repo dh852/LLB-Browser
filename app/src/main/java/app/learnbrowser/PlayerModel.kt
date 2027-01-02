@@ -188,7 +188,7 @@ class PlayerModel(
         private const val PREPARE_MS = 180_000L
         private val CODE = Regex("[a-z]{2,3}")
         private val TEXTS = mapOf(
-            "subtitles" to R.string.player_subtitles, "speed" to R.string.player_speed, "close" to R.string.close_panel, "site_player" to R.string.player_site,
+            "subtitles" to R.string.player_subtitles, "speed" to R.string.player_speed, "close" to R.string.close_panel, "site_player" to R.string.player_site, "own_player" to R.string.player_own,
             "play" to R.string.player_play, "pause" to R.string.player_pause, "back" to R.string.player_back, "forward" to R.string.player_forward,
             "place" to R.string.player_place, "again" to R.string.player_again, "turn" to R.string.player_turn, "full" to R.string.player_full,
             "off" to R.string.subtitles_off, "one_line" to R.string.subtitles_one, "two_lines" to R.string.subtitles_two,

@@ -1,13 +1,19 @@
 package app.learnbrowser.ui
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -19,8 +25,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -31,20 +39,26 @@ import androidx.compose.ui.unit.dp
 import app.learnbrowser.BrowserViewModel
 import app.learnbrowser.R
 import app.learnbrowser.Review
+import app.learnbrowser.Trying
 import app.learnbrowser.data.Recall
 import app.learnbrowser.data.SavedWord
 
 @Composable
 fun ReviewScreen(model: BrowserViewModel, onBack: () -> Unit) = SubScreen(stringResource(R.string.review), onBack) {
     model.review?.let {
-        ReviewContent(it, model.dueCount, model::say, model::openCard, model::answerCard, model::startReview, onBack)
+        val onTry = model::trySaying.takeIf { _ -> it.card?.let { card -> model.canTry(card.title) } == true }
+        ReviewContent(it, model.dueCount, model.trying, onTry, model::say, model::openCard, model::answerCard, model::startReview, onBack)
     }
 }
+
+private val ROUND_BUTTON = 56.dp
 
 @Composable
 fun ReviewContent(
     review: Review,
     dueCount: Int,
+    trying: Trying,
+    onTry: ((Boolean) -> Unit)?,
     onSay: (String) -> Unit,
     onOpen: () -> Unit,
     onAnswer: (Recall) -> Unit,
@@ -74,13 +88,29 @@ fun ReviewContent(
         Arrangement.spacedBy(16.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
     ) {
         Text(card.title, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
-        SayButton(card.title, onSay)
+        // Hearing and saying belong together, so they are a pair of equal circles.
+        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            val colors = MaterialTheme.colorScheme
+            Box(
+                Modifier.size(ROUND_BUTTON).clip(CircleShape).border(1.5.dp, colors.outline, CircleShape).clickable(role = Role.Button) { onSay(card.title) },
+                Alignment.Center,
+            ) { SayIcon(card.title) }
+            if (onTry != null) TryRing(
+                trying, onTry, size = ROUND_BUTTON, ring = ROUND_BUTTON, icon = 24.dp, tint = colors.onSurface, outline = colors.outline, fill = colors.surface,
+            )
+        }
         if (card.sentence.isNotBlank()) {
             Text(sentenceWithWord(card, MaterialTheme.colorScheme.primary), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
         }
         if (review.isOpen) {
             HorizontalDivider()
             Text(card.translation, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        }
+    }
+    // It has its place beforehand, so that nothing moves when it appears.
+    if (onTry != null) Box(Modifier.fillMaxWidth().height(44.dp), Alignment.Center) {
+        tryingNote(trying)?.let {
+            Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 2)
         }
     }
     if (!review.isOpen) {

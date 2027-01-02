@@ -333,6 +333,25 @@ class BrowserViewModelTest {
         assertEquals(Trying.NOTHING, model.trying)
     }
 
+    @Test
+    fun `the microphone in the review listens to the card, and the next card starts without a grade`() {
+        val checked = mutableListOf<String>()
+        val ear = object : Ear {
+            override fun canCheck(phrase: String, language: Language) = true
+            override suspend fun check(phrase: String, isEnough: () -> Boolean, onHeard: () -> Unit): Grade? { checked += phrase; return Grade.GOOD }
+        }
+        val model = model(ear = ear).apply { chooseLanguages(Language("en"), Language("ru")) }
+        model.learn("one", "two")
+        model.startReview()
+        val title = model.review!!.card!!.title
+        model.trySaying(mayListen = true)
+        assertEquals(listOf(title), checked)
+        model.openCard()
+        assertEquals("the grade stays while the translation is read", Trying.GOOD, model.trying)
+        model.answerCard(Recall.GOOD)
+        assertEquals(Trying.NOTHING, model.trying)
+    }
+
     private fun BrowserViewModel.learn(vararg words: String) = words.forEach {
         openPopup(PageText(it, "$it.", RectF()))
         mark(WordStatus.LEARNING)

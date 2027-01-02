@@ -612,6 +612,7 @@ class BrowserViewModel(
 
     fun startReview() {
         val target = languages?.target ?: return
+        stopTrying()
         val round = words.due(target, today()).take(ROUND).shuffled()
         review = Review(round, round.size)
         reviewFromWords = screen == Screen.WORDS
@@ -620,6 +621,10 @@ class BrowserViewModel(
 
     /** One step back from a section of the menu. */
     fun leaveSection() {
+        if (screen == Screen.REVIEW) {
+            stopTrying()
+            ear?.rest()
+        }
         when {
             screen == Screen.REVIEW && reviewFromWords -> openWords()
             screen == Screen.GUIDE -> screen = Screen.SETTINGS_AI
@@ -636,6 +641,7 @@ class BrowserViewModel(
     fun answerCard(recall: Recall) {
         val round = review ?: return
         val card = round.card ?: return
+        stopTrying()
         val progress = card.progress.after(recall, today())
         words.update(card.word, card.language, progress = progress)
         val rest = round.left.drop(1)
@@ -706,7 +712,7 @@ class BrowserViewModel(
     /** Starts to listen; the second press ends it before the silence does. */
     fun trySaying(mayListen: Boolean) {
         val ear = ear ?: return
-        val phrase = explanation?.phrase ?: popup?.title ?: return
+        val phrase = (if (screen == Screen.REVIEW) review?.card?.title else explanation?.phrase ?: popup?.title) ?: return
         if (trying == Trying.LISTENING) { isSaidEnough = true; return }
         if (trying == Trying.CHECKING) return
         if (!mayListen) { trying = Trying.FORBIDDEN; return }

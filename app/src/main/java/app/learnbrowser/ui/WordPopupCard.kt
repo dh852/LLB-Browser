@@ -5,12 +5,17 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -18,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,14 +39,20 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.learnbrowser.R
@@ -53,6 +66,7 @@ internal val CardFill = Color(0xFF2B2D31)
 private val CardBorder = Color(0xFF45484F)
 private val ButtonFill = Color(0xFF45474D)
 private val KnownColor = Color(0xFF9BE8B4)
+private val Problem = Color(0xFFFFB4AB)
 private val LearningColor = Color(0xFFF5A524)
 
 /** The dark card next to the tapped word: above it, or below when there is no room above. */
@@ -83,56 +97,54 @@ private fun CardWithCorners(
     if (onTry != null) TryRing(trying, onTry, Modifier.align(Alignment.TopEnd))
 }
 
+/**
+ * The card keeps its size from the first moment: whatever comes later, a better translation or a message, finds its place
+ * in the area in the middle, so that no button moves away from under the finger.
+ */
 @Composable
 private fun CardContent(popup: WordPopup, trying: Trying, onMark: (WordStatus) -> Unit, onSay: (String) -> Unit, onExplain: () -> Unit) {
     val shape = RoundedCornerShape(10.dp)
+    val width = if (popup.isShort) 240.dp else 300.dp
     Column(
         Modifier
             .shadow(8.dp, shape)
             .background(CardFill, shape)
             .border(1.dp, CardBorder, shape)
             .clickable(enabled = false) {}
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-            .widthIn(min = 140.dp, max = 300.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)
+            .width(width),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            popup.title, Modifier.padding(horizontal = 30.dp), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, textAlign = TextAlign.Center,
-            maxLines = 3, overflow = TextOverflow.Ellipsis,
-        )
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val dot = when (popup.status) {
-                WordStatus.KNOWN -> KnownColor
-                WordStatus.LEARNING -> LearningColor
-                null -> null
+        Fitting(popup.title, 16 downTo 11, Modifier.padding(horizontal = 30.dp).fillMaxWidth().height(40.dp), FontWeight.Bold)
+        Column(Modifier.fillMaxWidth().height(middleHeight(popup, width)), Arrangement.Center, Alignment.CenterHorizontally) {
+            Row(Modifier.weight(1f), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                val dot = when (popup.status) {
+                    WordStatus.KNOWN -> KnownColor
+                    WordStatus.LEARNING -> LearningColor
+                    null -> null
+                }
+                if (dot != null) Box(Modifier.size(8.dp).background(dot, CircleShape))
+                val space = Modifier.weight(1f, fill = false).fillMaxHeight()
+                when {
+                    popup.translation != null && popup.isShort -> Fitting(popup.translation, 20 downTo 11, space)
+                    popup.translation != null -> Fitting(popup.translation, 16 downTo 13, space, align = TextAlign.Start)
+                    popup.failed -> Fitting(stringResource(R.string.translation_failed), 14 downTo 10, space, color = Problem)
+                    else -> CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                }
             }
-            if (dot != null) Box(Modifier.size(8.dp).background(dot, CircleShape))
+            // The colour of the microphone tells the rest.
+            val problem = if (trying == Trying.SILENCE || trying == Trying.BROKEN || trying == Trying.FORBIDDEN) tryingNote(trying) else null
             when {
-                popup.translation != null -> Text(
-                    popup.translation, Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
-                    color = Color.White, fontSize = if (popup.isShort) 20.sp else 16.sp,
-                    textAlign = if (popup.isShort) TextAlign.Center else TextAlign.Start,
-                )
-                popup.failed -> Text(
-                    stringResource(R.string.translation_failed),
-                    color = Color(0xFFFFB4AB), fontSize = 14.sp, textAlign = TextAlign.Center,
-                )
-                else -> CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                problem != null -> Note(problem, Problem)
+                popup.translation != null && popup.rough -> Note(R.string.rough_translation, Color(0xFFB5B8BF))
             }
         }
-        val note = when {
-            popup.translation == null -> null
-            popup.refining -> R.string.refining_translation
-            popup.rough -> R.string.rough_translation
-            else -> null
-        }
-        if (note != null) {
-            Text(stringResource(note), color = Color(0xFFB5B8BF), fontSize = 12.sp, textAlign = TextAlign.Center)
-        }
-        // The colour of the microphone tells the rest.
-        if (trying == Trying.SILENCE || trying == Trying.BROKEN || trying == Trying.FORBIDDEN) tryingNote(trying)?.let {
-            Text(stringResource(it), color = Color(0xFFFFB4AB), fontSize = 12.sp, textAlign = TextAlign.Center)
+        // The exact meaning is on its way.
+        Box(Modifier.fillMaxWidth().height(10.dp), Alignment.Center) {
+            if (popup.translation != null && popup.refining) {
+                val text = stringResource(R.string.refining_translation)
+                LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp).semantics { contentDescription = text }, color = Color(0xFFCDB0EA), trackColor = ButtonFill)
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (popup.isShort) {
@@ -147,6 +159,45 @@ private fun CardContent(popup: WordPopup, trying: Trying, onMark: (WordStatus) -
             CardButton(R.drawable.ic_sparkle, R.string.explain, Color(0xFFCDB0EA), selected = false, onClick = onExplain)
         }
     }
+}
+
+@Composable
+private fun Note(text: Int, color: Color) = Fitting(stringResource(text), 12 downTo 9, Modifier.fillMaxWidth().height(28.dp), color = color)
+
+/** The translation of a long text is not there yet when the card opens, but it will be about as long as the text. */
+@Composable
+private fun middleHeight(popup: WordPopup, width: Dp): Dp {
+    if (popup.isShort) return 60.dp
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val screen = LocalWindowInfo.current.containerSize.height
+    val style = LocalTextStyle.current
+    return remember(popup.word, width, density, screen) {
+        with(density) {
+            val text = measurer.measure(popup.word, style.sized(16), constraints = Constraints(maxWidth = width.roundToPx())).size.height
+            (text * 1.25f).toDp().coerceIn(60.dp, (screen.toDp() - 180.dp).coerceIn(60.dp, 260.dp))
+        }
+    }
+}
+
+private fun TextStyle.sized(size: Int) = copy(fontSize = size.sp, lineHeight = (size * 1.25f).sp)
+
+/** The text in the largest of these sizes that fits without breaking words; in the smallest one it can be scrolled. */
+@Composable
+private fun Fitting(
+    text: String, sizes: IntProgression, modifier: Modifier, weight: FontWeight = FontWeight.Normal, color: Color = Color.White, align: TextAlign = TextAlign.Center,
+) = BoxWithConstraints(modifier, Alignment.Center) {
+    val measurer = rememberTextMeasurer()
+    val style = LocalTextStyle.current.copy(fontWeight = weight)
+    val (width, height) = constraints.maxWidth to constraints.maxHeight
+    val size = remember(text, width, height, style, LocalDensity.current) {
+        sizes.firstOrNull { size ->
+            val sized = style.sized(size)
+            measurer.measure(text, sized, constraints = Constraints(maxWidth = width)).size.height <= height &&
+                text.split(' ', '\n').maxBy { it.length }.let { measurer.measure(it, sized, softWrap = false).size.width <= width }
+        } ?: sizes.last
+    }
+    Text(text, Modifier.verticalScroll(rememberScrollState()), color, textAlign = align, style = style.sized(size))
 }
 
 @Composable

@@ -412,11 +412,12 @@
     <string name="settings_player_on">Свой плеер на сайтах включён</string>
     <string name="settings_player_off">Видео открывает плеер сайта</string>
     <string name="player_on">Свой плеер на всех сайтах</string>
-    <string name="player_on_note">Появляется поверх видео и аудио, когда они начинают играть. Крестик в углу возвращает плеер сайта.</string>
+    <string name="player_on_note">Появляется поверх видео и аудио, когда они начинают играть. Кнопка в левом верхнем углу видео переключает между ним и плеером сайта.</string>
     <string name="player_unsupported">Чтобы плеер заработал, обновите «Android System WebView» в Google Play.</string>
     <string name="player_subtitles">Субтитры</string>
     <string name="player_speed">Скорость</string>
     <string name="player_site">Плеер сайта</string>
+    <string name="player_own">Свой плеер</string>
     <string name="player_play">Играть</string>
     <string name="player_pause">Пауза</string>
     <string name="player_back">На 10 секунд назад</string>
@@ -430,8 +431,8 @@
     <string name="subtitles_two">Оригинал и перевод</string>
     <string name="subtitles_none">Субтитров к этой записи на сайте не нашлось. Можно открыть свой файл .srt или .vtt.</string>
     <string name="subtitles_failed">Эти субтитры не загрузились. Выберите их ещё раз или другие.</string>
-    <string name="subtitles_first">Первая строка</string>
-    <string name="subtitles_second">Вторая строка</string>
+    <string name="subtitles_first">Язык оригинала (верхняя строка)</string>
+    <string name="subtitles_second">Язык перевода (нижняя строка)</string>
     <string name="subtitles_app">перевод браузера</string>
     <string name="subtitles_file">Открыть файл субтитров…</string>
     <string name="subtitles_automatic">автоматические</string>

@@ -40,7 +40,7 @@
 
   // ---- Subtitles: every kind of them becomes a list of { start, end, text } in seconds.
 
-  const clean = (text) => text.replace(/<[^>]*>/g, '').replace(/\{\\[^}]*\}/g, '').replace(/&nbsp;|\u00a0/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+  const clean = (text) => text.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]*>/g, '').replace(/\{\\[^}]*\}/g, '').replace(/&nbsp;|\u00a0/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lrm;|&rlm;|\u200b/g, '').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
   const seconds = (text) => text.replace(',', '.').split(':').reduce((sum, part) => sum * 60 + parseFloat(part), 0);
 
@@ -85,8 +85,12 @@
     const words = [];
     for (const event of events) {
       const end = (event.tStartMs + (event.dDurationMs || 0)) / 1000;
+      // Words bring the space before them along, but the first one of a line does not.
+      let gap = ' ';
       for (const seg of event.segs) {
-        if (seg.utf8 && seg.utf8.trim()) words.push({ start: (event.tStartMs + (seg.tOffsetMs || 0)) / 1000, end, text: seg.utf8.replace(/\s+/g, ' ') });
+        if (!seg.utf8) continue;
+        if (seg.utf8.trim()) words.push({ start: (event.tStartMs + (seg.tOffsetMs || 0)) / 1000, end, text: (gap + seg.utf8).replace(/\s+/g, ' ') });
+        gap = seg.utf8.trim() ? '' : ' ';
       }
     }
     return phrases(words);
@@ -98,7 +102,8 @@
     words.forEach((word, i) => {
       const next = words[i + 1];
       if (!phrase) phrase = { start: word.start, end: word.end, text: '' };
-      phrase.text += word.text;
+      // Chinese, Japanese and Thai do without spaces.
+      phrase.text += /[\p{sc=Han}\p{sc=Hira}\p{sc=Kana}\p{sc=Thai}]$/u.test(phrase.text) ? word.text.trimStart() : word.text;
       const pause = next ? next.start - word.start : Infinity;
       const isEnd = /[.!?…。！？]["'”’)]*\s*$/.test(word.text);
       const isLong = phrase.text.length > 70 || (phrase.text.length > 45 && (pause > 0.6 || /[,;:]\s*$/.test(word.text)));
@@ -226,23 +231,27 @@
 
   // ---- The look.
 
-  const STYLE = `
+  const BUTTONS = `
     :host { all: initial; }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    button { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; min-width: 42px; height: 42px; border-radius: 21px; font: 500 14px Roboto, system-ui, sans-serif; color: #fff; }
+    button:active { background: #fff3; } button.on { color: #cdb0ea; }
+    svg { width: 24px; height: 24px; fill: currentColor; display: block; }
+    .swap { flex: none; gap: 6px; height: 34px; padding: 0 12px 0 8px; background: #0009; font-size: 12px; white-space: nowrap; } .swap svg { width: 20px; height: 20px; }
+    [hidden] { display: none !important; }`;
+  const STYLE = `${BUTTONS}
     .all { position: absolute; inset: 0; overflow: hidden; color: #fff; font: 14px/1.35 Roboto, system-ui, sans-serif; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
     .full .all { background: transparent; }
     .shade { position: absolute; inset: 0; background: linear-gradient(#000a, #0003 30%, #0003 65%, #000b); transition: opacity .18s; pointer-events: none; }
     .top, .bottom { position: absolute; left: 0; right: 0; display: flex; align-items: center; transition: opacity .18s; }
-    .top { top: 0; padding: 4px 6px 0 12px; }
+    .top { top: 0; padding: 4px 6px 0 8px; }
     .bottom { bottom: 0; padding: 0 6px 2px 12px; gap: 8px; }
     .full .top { padding-top: 12px; } .full .bottom { padding-bottom: 14px; }
     .title { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
-    .middle { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 22px; transition: opacity .18s; }
-    .full .middle { gap: 38px; top: 50%; }
+    .middle { position: absolute; left: 50%; top: var(--middle, 42%); transform: translate(-50%, -50%) scale(var(--scale, 1)); display: flex; align-items: center; gap: 22px; transition: opacity .18s, top .18s, transform .18s; }
+    .full .middle { gap: 38px; top: var(--middle, 50%); }
     .quiet .shade, .quiet .top, .quiet .bottom, .quiet .middle { opacity: 0; pointer-events: none; }
-    button { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; min-width: 42px; height: 42px; border-radius: 21px; font: 500 14px Roboto, system-ui, sans-serif; color: #fff; }
-    button:active { background: #fff3; } button.on { color: #cdb0ea; }
-    svg { width: 24px; height: 24px; fill: currentColor; display: block; }
+    .full .swap { padding: 0; min-width: 34px; margin-right: 10px; } .full .swap span { display: none; }
     .play { width: 58px; height: 58px; border-radius: 29px; background: #0008; } .play svg { width: 34px; height: 34px; }
     .time { font-variant-numeric: tabular-nums; font-size: 12px; white-space: nowrap; }
     input { flex: 1; min-width: 40px; height: 32px; margin: 0; appearance: none; -webkit-appearance: none; background: none; touch-action: none; }
@@ -263,13 +272,13 @@
     .panel button.on::after { content: '✓'; margin-left: auto; padding-left: 10px; }
     .hop { position: absolute; top: 50%; padding: 8px 14px; border-radius: 20px; background: #0009; transform: translateY(-50%); font-weight: 500; }
     .sound .shade { background: #212226; } .sound .middle, .sound .hop { display: none; }
-    .sound .all { border-radius: 16px; } .sound .lines { bottom: 88px; transform: none; }
-    [hidden] { display: none !important; }`;
+    .sound .all { border-radius: 16px; } .sound .lines { bottom: 88px; transform: none; }`;
   const PICTURES = {
     play: 'M8 5v14l11-7z', pause: 'M6 5h4v14H6zM14 5h4v14h-4z', close: 'M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z',
     back: 'M12 5V1L7 6l5 5V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z', forward: 'M12 5V1l5 5-5 5V7a6 6 0 1 0 6 6h2a8 8 0 1 1-8-8z',
     full: 'M7 14H5v5h5v-2H7zM5 10h2V7h3V5H5zM17 17h-3v2h5v-5h-2zM14 5v2h3v3h2V5z', small: 'M5 16h3v3h2v-5H5zM8 8H5v2h5V5H8zM14 19h2v-3h3v-2h-5zM16 8V5h-2v5h5V8z',
     lines: 'M19 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zM5 11h4v2H5zM15 17H5v-2h10zM19 17h-2v-2h2zM19 13h-8v-2h8z',
+    swap: 'M6.99 11 3 15l3.99 4v-3H14v-2H6.99v-3zM21 9l-3.99-4v3H10v2h7.01v3L21 9z',
     again: 'M7 7h10v3l4-4-4-4v3H5v6h2zM17 17H7v-3l-4 4 4 4v-3h12v-6h-2z', turn: 'M16.48 2.52c3.27 1.55 5.61 4.72 5.97 8.48h1.5C23.44 4.84 18.29 0 12 0l-.66.03 3.81 3.81 1.33-1.32zm-6.25-.77c-.59-.59-1.54-.59-2.12 0L1.75 8.11c-.59.59-.59 1.54 0 2.12l12.02 12.02c.59.59 1.54.59 2.12 0l6.36-6.36c.59-.59.59-1.54 0-2.12L10.23 1.75zm4.6 19.44L2.81 9.17l6.36-6.36 12.02 12.02-6.36 6.36zm-7.31.29C4.25 19.94 1.91 16.76 1.55 13H.05C.56 19.16 5.71 24 12 24l.66-.03-3.81-3.81-1.33 1.32z',
   };
   /** Without markup from text, which some sites forbid. */
@@ -291,6 +300,11 @@
     const element = make('button', className, PICTURES[icon] ? picture(icon) : icon);
     element.setAttribute('aria-label', say(label));
     element.addEventListener('click', action);
+    return element;
+  }
+  function swapButton(label, action) {
+    const element = button('swap', label, action, 'swap');
+    element.append(make('span', '', say(label)));
     return element;
   }
   const clock = (time) => {
@@ -316,6 +330,106 @@
   const refused = new WeakMap();
   const keyOf = (media) => youtube.id() || media.currentSrc;
   const HOPS = 10;
+
+  /** The site does not hear about touches of our buttons. */
+  function keepTouches(host) {
+    for (const name of ['click', 'dblclick', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'touchmove', 'contextmenu', 'keydown']) {
+      host.addEventListener(name, (event) => event.stopPropagation(), { passive: true });
+    }
+  }
+  const setter = (host) => (name, value) => { if (host.style.getPropertyValue(name) !== value) host.style.setProperty(name, value, 'important'); };
+  /** The styles of the site for its own elements must not change ours. */
+  function bare(set) {
+    set('display', 'block');
+    set('z-index', '2147483647');
+    for (const name of ['margin', 'padding', 'border']) set(name, '0');
+    set('background', 'transparent');
+    set('pointer-events', 'auto');
+    set('max-width', 'none');
+    set('max-height', 'none');
+    set('overflow', 'visible');
+  }
+
+  /** The smallest part of the page that holds both the video and what the site has put over it. */
+  function findParent(media, host) {
+    const box = media.getBoundingClientRect();
+    const root = media.getRootNode();
+    const top = root.elementFromPoint ? root.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) : null;
+    let parent = media.parentElement || root;
+    if (!top || top === host || top === media) return parent;
+    let common = parent;
+    while (common && !common.contains(top)) common = common.parentElement;
+    if (!common || common === document.body || common === document.documentElement) return parent;
+    const size = common.getBoundingClientRect();
+    // Something much bigger is the page itself, and what covers the video there is not a part of its player,
+    // unless the player has been spread over the whole window.
+    return size.width * size.height <= box.width * box.height * 2.2 || getComputedStyle(common).position === 'fixed' ? common : parent;
+  }
+
+  // ---- The way back from the site's player to this one: a button in its top left corner.
+
+  const offers = new Map();
+  class Offer {
+    constructor(media) {
+      this.media = media;
+      this.key = keyOf(media);
+      this.host = document.createElement('div');
+      this.host.dataset.llbPlayer = '';
+      const root = this.host.attachShadow({ mode: 'closed' });
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(BUTTONS);
+      root.adoptedStyleSheets = [sheet];
+      this.button = swapButton('own_player', () => { refused.delete(media); this.remove(); look(media, true); });
+      root.append(this.button);
+      keepTouches(this.host);
+      this.touched = (event) => {
+        const box = media.getBoundingClientRect();
+        if (event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom) this.seenAt = Date.now();
+      };
+      document.addEventListener('pointerdown', this.touched, true);
+      this.seenAt = Date.now();
+      this.lifts = 0;
+      this.timer = setInterval(() => this.tick(), 200);
+      this.tick();
+    }
+
+    remove() {
+      clearInterval(this.timer);
+      document.removeEventListener('pointerdown', this.touched, true);
+      this.host.remove();
+      offers.delete(this.media);
+    }
+
+    /** It comes and goes together with the buttons of the site. */
+    tick() {
+      const { media, host } = this;
+      if (!media.isConnected || youtube.isRow() || keyOf(media) !== this.key) return this.remove();
+      const box = media.getBoundingClientRect();
+      const isShown = (media.paused || Date.now() - this.seenAt < 4000) && !(youtube.isHere && youtube.shows()) && box.width >= 200;
+      const set = setter(host);
+      bare(set);
+      set('position', 'absolute');
+      set('width', 'max-content');
+      set('height', '34px');
+      set('visibility', isShown ? 'visible' : 'hidden');
+      if (!isShown) return;
+      if (!host.isConnected) findParent(media, host).append(host);
+      if (!host.style.left) { set('left', '0px'); set('top', '0px'); }
+      // On the whole screen sites keep the name of the video in this corner.
+      const [left, top] = [box.left + 8, box.top + (document.fullscreenElement ? 64 : 8)];
+      const mine = host.getBoundingClientRect();
+      if (Math.abs(mine.left - left) > 0.6) set('left', `${Math.round(parseFloat(host.style.left) + left - mine.left)}px`);
+      if (Math.abs(mine.top - top) > 0.6) set('top', `${Math.round(parseFloat(host.style.top) + top - mine.top)}px`);
+      const [x, y] = [left + 20, top + 17];
+      if (x < 0 || y < 0 || x > innerWidth || y > innerHeight || this.lifts > 5) return;
+      if (host.getRootNode().elementFromPoint(x, y) === host) return;
+      // The site has drawn itself anew over the button.
+      this.lifts++;
+      host.style.left = '';
+      host.remove();
+    }
+  }
+  function offer(media) { if (!offers.has(media) && media instanceof HTMLVideoElement) offers.set(media, new Offer(media)); }
 
   class Player {
     constructor(media) {
@@ -356,8 +470,13 @@
       this.title = make('div', 'title');
       this.linesButton = button('lines', 'subtitles', () => this.openLines());
       this.speedButton = button('1x', 'speed', () => this.openSpeed());
-      this.refuse = button('close', this.isSound || setup.fills ? 'close' : 'site_player', () => { if (setup.fills) { this.media.pause(); send('leave'); return; } refused.set(this.media, keyOf(this.media)); this.remove(); });
-      this.top = make('div', 'top', this.title, this.linesButton, this.speedButton, this.refuse);
+      this.refuse = button('close', 'close', () => { if (setup.fills) { this.media.pause(); send('leave'); return; } refused.set(this.media, keyOf(this.media)); this.remove(); });
+      this.swap = swapButton('site_player', () => { refused.set(this.media, keyOf(this.media)); this.remove(); offer(this.media); });
+      // A sound has no picture of the site to go back to, and a file from the phone has no site.
+      const hasSite = !this.isSound && !setup.fills;
+      this.swap.hidden = !hasSite;
+      this.refuse.hidden = hasSite;
+      this.top = make('div', 'top', this.swap, this.title, this.linesButton, this.speedButton, this.refuse);
       this.playButton = button('play', 'play', () => this.toggle(), 'play');
       this.middle = make('div', 'middle', button('back', 'back', () => this.hop(-HOPS)), this.playButton, button('forward', 'forward', () => this.hop(HOPS)));
       this.now = make('div', 'time');
@@ -385,9 +504,7 @@
 
     listen() {
       // The site does not hear about touches of our buttons.
-      for (const name of ['click', 'dblclick', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'touchmove', 'contextmenu', 'keydown']) {
-        this.host.addEventListener(name, (event) => event.stopPropagation(), { passive: true });
-      }
+      keepTouches(this.host);
       this.surface.addEventListener('click', (event) => this.tap(event));
       const drag = () => {
         this.isDragging = true;
@@ -413,6 +530,7 @@
     }
 
     remove() {
+      this.closeWord();
       clearInterval(this.timer);
       (this.undo || []).forEach((undo) => undo());
       const wasOurs = this.wantsFull;
@@ -427,35 +545,10 @@
 
     // -- Where it stands.
 
-    /** The smallest part of the page that holds both the video and what the site has put over it. */
-    findParent() {
-      const box = this.media.getBoundingClientRect();
-      const root = this.media.getRootNode();
-      const top = root.elementFromPoint ? root.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) : null;
-      let parent = this.media.parentElement || root;
-      if (!top || top === this.host || top === this.media) return parent;
-      let common = parent;
-      while (common && !common.contains(top)) common = common.parentElement;
-      if (!common || common === document.body || common === document.documentElement) return parent;
-      const size = common.getBoundingClientRect();
-      // Something much bigger is the page itself, and what covers the video there is not a part of its player,
-      // unless the player has been spread over the whole window.
-      return size.width * size.height <= box.width * box.height * 2.2 || getComputedStyle(common).position === 'fixed' ? common : parent;
-    }
-
     place() {
       const host = this.host;
-      const set = (name, value) => { if (host.style.getPropertyValue(name) !== value) host.style.setProperty(name, value, 'important'); };
-      set('display', 'block');
-      set('z-index', '2147483647');
-      set('margin', '0');
-      set('padding', '0');
-      set('border', '0');
-      set('background', 'transparent');
-      set('pointer-events', 'auto');
-      set('max-width', 'none');
-      set('max-height', 'none');
-      set('overflow', 'visible');
+      const set = setter(host);
+      bare(set);
       if (this.isFull) {
         this.spread();
         if (this.raised) this.raise();
@@ -471,7 +564,7 @@
         set('width', 'calc(100vw - 16px)'); set('height', '88px');
         return;
       }
-      if (!host.isConnected) this.findParent().append(host);
+      if (!host.isConnected) findParent(this.media, host).append(host);
       set('position', 'absolute');
       const box = this.media.getBoundingClientRect();
       const mine = host.getBoundingClientRect();
@@ -552,6 +645,7 @@
 
     enterFull() {
       const { host, media } = this;
+      this.closeWord();
       this.isFull = true;
       this.raised = [media, host];
       this.spread();
@@ -572,6 +666,8 @@
 
     leaveFull() {
       const { host, media } = this;
+      // The card of a word stands beside its line, which goes to another place now.
+      this.closeWord();
       this.isFull = false;
       for (const one of [...this.raised].reverse()) {
         if (one.matches(':popover-open')) one.hidePopover();
@@ -595,7 +691,7 @@
 
     toggle() {
       this.pausedForWord = false;
-      this.letGo();
+      this.closeWord();
       if (this.media.paused) this.media.play().catch(() => {}); else this.media.pause();
       this.wake();
     }
@@ -624,7 +720,7 @@
       if (!this.panel.hidden) { this.panel.hidden = true; return; }
       const word = path.find((element) => element.dataset && element.dataset.at !== undefined);
       if (word) return this.tapWord(word);
-      if (this.pausedForWord) { send('close'); return this.goOn(); }
+      if (this.hasWord) { this.closeWord(); return this.goOn(); }
       const box = this.surface.getBoundingClientRect();
       const side = (event.clientX - box.left) / box.width;
       const time = Date.now();
@@ -661,8 +757,6 @@
       const isTall = this.isFull && innerHeight > innerWidth;
       const names = [this.isSound && 'sound', this.isFull && 'full', isTall && 'tall', this.isQuiet && !this.isSound ? 'quiet' : 'loud'].filter(Boolean).join(' ');
       if (this.frame.className !== names) this.frame.className = names;
-      // On the whole screen a cross would look like the way back to the page.
-      this.refuse.hidden = !!this.isFull && !setup.fills;
     }
 
     // -- What it shows.
@@ -821,6 +915,22 @@
       }
       if (this.secondLine.textContent !== other) this.secondLine.textContent = other;
       this.secondLine.lang = setup.native;
+      this.makeRoom();
+    }
+
+    /** In a small player the buttons in the middle move up and get smaller, so that the lines can be read and touched. */
+    makeRoom() {
+      if (this.isQuiet || this.isSound) return;
+      const put = (name, value) => { if (this.middle.style.getPropertyValue(name) !== value) this.middle.style.setProperty(name, value); };
+      const height = this.surface.offsetHeight;
+      const isTall = this.isFull && innerHeight > innerWidth;
+      const [bar, usual, half] = [40, height * (this.isFull ? 0.5 : 0.42), 31];
+      // The lines stand 40 px higher while the buttons are seen.
+      const top = this.lines.offsetTop - 40;
+      if (isTall || !this.lines.offsetHeight || usual + half <= top) { put('--middle', ''); put('--scale', ''); return; }
+      const room = top - bar;
+      put('--middle', `${Math.round(Math.max(bar + room / 2, bar + half * 0.6))}px`);
+      put('--scale', Math.min(1, Math.max(0.6, room / (half * 2))).toFixed(2));
     }
 
     style() {
@@ -871,13 +981,23 @@
       const rect = { left: box.left / innerWidth, top: box.top / innerHeight, right: box.right / innerWidth, bottom: box.bottom / innerHeight };
       // Only what has been heard: the reader does not want to know what comes next.
       const heard = this.firstCues.filter((item) => item.start <= cue.start).map((item) => item.text).join(' ');
+      this.hasWord = true;
       send('word', { text: span.textContent, sentence: cue.text, at: Number(span.dataset.at), rect, full: !!this.isFull, title: document.title, heard: heard.slice(-8000) });
     }
 
     letGo() { this.firstLine.querySelectorAll('.held').forEach((element) => element.classList.remove('held')); }
 
+    /** Takes away the card of the word, whoever has stopped the video. */
+    closeWord() {
+      this.letGo();
+      if (!this.hasWord) return;
+      this.hasWord = false;
+      send('close');
+    }
+
     /** The word is understood. */
     goOn() {
+      this.hasWord = false;
       this.letGo();
       if (!this.pausedForWord) return;
       this.pausedForWord = false;
@@ -981,13 +1101,15 @@
     if (!youtube.isHere && box.height > box.width && box.height > innerHeight * 0.75 && !isInFull(media)) return false;
     return !media.muted || (!media.loop && !!navigator.userActivation && navigator.userActivation.isActive);
   }
-  async function look(media) {
-    if (players.has(media) || refused.get(media) === keyOf(media)) return;
+  /** With [isAsked] the reader has pressed the button, and the video may be paused. */
+  async function look(media, isAsked = false) {
+    if (players.has(media)) return;
+    if (refused.get(media) === keyOf(media)) return offer(media);
     // The page of the app itself is known only from the answer.
     if (!setup && isOwnPage) await getSetup();
-    if (!isWatched(media)) return;
+    if (!isAsked && !isWatched(media)) return;
     await getSetup();
-    if (!setup.isOn || players.has(media) || !isWatched(media)) return;
+    if (!setup.isOn || players.has(media) || !(isAsked || isWatched(media))) return;
     // One sound at a time has the bar at the bottom.
     if (!(media instanceof HTMLVideoElement)) for (const player of [...players.values()]) if (player.isSound) player.remove();
     players.set(media, new Player(media));

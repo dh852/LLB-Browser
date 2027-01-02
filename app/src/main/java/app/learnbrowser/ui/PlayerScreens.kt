@@ -22,6 +22,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -49,6 +52,13 @@ internal fun PlayerOverlay(model: BrowserViewModel) {
     val player = model.player
     val isBusy = model.popup != null || model.explanation != null || model.chatOpen
     LaunchedEffect(isBusy) { if (!isBusy) player.goOn() }
+    // The card of a word belongs to the screen on which the word was tapped.
+    val screen = player.full ?: player.shown
+    var wordScreen by remember { mutableStateOf(screen) }
+    LaunchedEffect(screen) {
+        if (wordScreen !== screen) model.closePopup()
+        wordScreen = screen
+    }
 
     val chooser = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), player::fileChosen)
     LaunchedEffect(player.fileWanted) {

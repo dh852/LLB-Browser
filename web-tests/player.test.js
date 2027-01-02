@@ -8,7 +8,7 @@ const puppeteer = require('puppeteer-core');
 
 const SCRIPT = fs.readFileSync(path.join(__dirname, '../app/src/main/assets/player.js'), 'utf8')
   // The test looks inside.
-  .replace("mode: 'closed'", "mode: 'open'");
+  .replaceAll("mode: 'closed'", "mode: 'open'");
 const EN = `WEBVTT
 
 1
@@ -85,6 +85,13 @@ async function open(html, { headers, width = 400, height = 700, ...changes } = {
   await page.evaluate(() => { window.heard = 0; document.addEventListener('click', () => { window.heard++; }); });
   return { page, sent };
 }
+/** The button over the player of the site that leads back to ours. */
+const back = (page) => page.evaluate(() => {
+  const found = [...document.querySelectorAll('div')].find((element) => element.shadowRoot && element.shadowRoot.querySelector('.swap') && !element.shadowRoot.querySelector('.all'));
+  if (!found || getComputedStyle(found).visibility === 'hidden') return null;
+  const box = found.getBoundingClientRect();
+  return [box.left + box.width / 2, box.top + box.height / 2, box.left, box.top];
+});
 const pause = (ms) => new Promise((done) => { setTimeout(done, ms); });
 const VIDEO = (more = '', inside = '') => `<video id=v src="/media/video.webm" playsinline style="width:400px;height:225px;display:block" ${more}>${inside}</video>`;
 const TRACKS = '<track kind=subtitles srclang=ru label="Russian" src="/ru.vtt"><track kind=subtitles srclang=en label="English" src="/en.vtt">';
@@ -171,6 +178,63 @@ test('the site gets its own player back', async () => {
   await page.evaluate(() => { const v = document.querySelector('video'); v.pause(); return v.play(); });
   await pause(400);
   assert.equal(await inside(page, () => true), null);
+});
+
+test('the button in the corner goes from one player to the other and back, also while the video stands still', async () => {
+  const { page } = await open(`<div style="position:relative">${VIDEO('controls')}<div style="position:absolute;inset:0">site</div></div>`);
+  await start(page);
+  await press(page, 'site_player');
+  const [x, y, left, top] = await until(() => back(page));
+  assert.deepEqual([Math.round(left), Math.round(top)], [8, 8]);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/site.png` });
+  // It goes away while the site's video plays, and a touch of the video brings it again.
+  await until(async () => !(await back(page)), 7000);
+  await page.touchscreen.tap(200, 110);
+  await until(() => back(page));
+  await page.evaluate(() => document.querySelector('video').pause());
+  await page.touchscreen.tap(x, y);
+  await until(() => inside(page, () => true));
+  assert.equal(await back(page), null);
+  assert.equal((await state(page)).controls, false);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/own.png` });
+});
+
+test('a touch of the video closes the card of a word, also when the reader has stopped the video, and so does leaving the whole screen', async () => {
+  const { page, sent } = await open(VIDEO('', TRACKS), { lines: 1 });
+  await start(page);
+  await page.evaluate(() => { const v = document.querySelector('video'); v.currentTime = 5; v.pause(); });
+  await until(async () => (await line(page, 'first')) === 'The person you want to become.');
+  await pause(400);
+  const closed = () => sent.filter((message) => message.type === 'close').length;
+  const tapWord = async () => {
+    const at = await inside(page, (root) => { const box = [...root.querySelectorAll('.first span')].find((item) => item.textContent === 'become').getBoundingClientRect(); return [box.left + box.width / 2, box.top + box.height / 2]; });
+    const before = sent.filter((message) => message.type === 'word').length;
+    await page.touchscreen.tap(...at);
+    await until(() => sent.filter((message) => message.type === 'word').length > before);
+  };
+  await tapWord();
+  await page.touchscreen.tap(40, 90);
+  await until(() => closed() === 1);
+  assert.equal((await state(page)).paused, true);
+  assert.equal(await inside(page, (root) => root.querySelector('.held')), null);
+  await press(page, 'full');
+  await until(() => inside(page, (root) => !!root.querySelector('.full')));
+  await pause(400);
+  await tapWord();
+  await page.evaluate(() => document.exitFullscreen());
+  await until(() => closed() === 2);
+});
+
+test('in a small player the buttons in the middle leave long lines free', async () => {
+  const long = 'WEBVTT\n\n00:00.000 --> 00:39.000\nIn this video, I am going to help you take a very important step';
+  const { page } = await open(VIDEO('', `<track kind=captions srclang=en src="data:text/vtt,${encodeURIComponent(long)}">`), { lines: 2 });
+  await start(page);
+  await page.evaluate(() => document.querySelector('video').pause());
+  await until(async () => (await line(page, 'second')).startsWith('RU In'));
+  await pause(500);
+  const [middle, lines, top] = await inside(page, (root) => [root.querySelector('.middle').getBoundingClientRect().bottom, root.querySelector('.lines').getBoundingClientRect().top, root.querySelector('.play').getBoundingClientRect().top]);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/lines.png` });
+  assert.ok(middle <= lines + 1 && top >= 20, `${top} ${middle} ${lines}`);
 });
 
 test('two lines: the language that is learned and the one from the site', async () => {
@@ -448,15 +512,15 @@ test("YouTube's captions are read with the mark of its own player", async () => 
     if (url.pathname === '/api/timedtext') {
       asked.push(url.search);
       const words = ['so', ' what', ' do', ' you', ' want'].map((utf8, i) => ({ utf8, tOffsetMs: i * 300 }));
-      return request.respond({ contentType: 'application/json', body: url.searchParams.get('pot') === 'mark' ? JSON.stringify({ events: [{ tStartMs: 0, dDurationMs: 9000 }, { tStartMs: 100, dDurationMs: 5000, segs: words }, { tStartMs: 1500, dDurationMs: 100, aAppend: 1, segs: [{ utf8: '\n' }] }, { tStartMs: 6000, dDurationMs: 9000, segs: [{ utf8: 'to become' }] }] }) : '' });
+      return request.respond({ contentType: 'application/json', body: url.searchParams.get('pot') === 'mark' ? JSON.stringify({ events: [{ tStartMs: 0, dDurationMs: 9000 }, { tStartMs: 100, dDurationMs: 5000, segs: words }, { tStartMs: 1500, dDurationMs: 100, aAppend: 1, segs: [{ utf8: '\n' }] }, { tStartMs: 1600, dDurationMs: 4000, segs: [{ utf8: 'to' }, { utf8: '\n' }, { utf8: 'become' }] }] }) : '' });
     }
     if (url.pathname.startsWith('/media/')) return request.respond({ contentType: 'video/webm', body: fs.readFileSync(path.join(__dirname, url.pathname)) });
     return request.respond({ status: 404 });
   });
   await page.goto('https://m.youtube.com/watch?v=abc');
   await start(page);
-  await until(async () => (await line(page, 'first')) === 'so what do you want', 12000);
-  await until(async () => (await line(page, 'second')) === 'RU so what do you want');
+  await until(async () => (await line(page, 'first')) === 'so what do you want to become', 12000);
+  await until(async () => (await line(page, 'second')) === 'RU so what do you want to become');
   assert.ok(asked.some((search) => search.includes('kind=asr') && search.includes('pot=mark') && search.includes('fmt=json3')), asked.join('\n'));
   // The button that skips an advertisement stays free.
   await page.evaluate(() => document.getElementById('movie_player').classList.add('ad-showing'));

@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.learnbrowser.R
 import app.learnbrowser.Trying
@@ -70,29 +71,33 @@ fun TryButton(trying: Trying, onTry: (Boolean) -> Unit) = Row(verticalAlignment 
     }
 }
 
-/** The microphone of the word card, which takes the colour of the grade itself: there is no room for a circle beside it. */
+/** The microphone of the word card and of the review, which takes the colour of the grade itself: there is no room for a circle beside it. */
 @Composable
-fun TryRing(trying: Trying, onTry: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+fun TryRing(
+    trying: Trying, onTry: (Boolean) -> Unit, modifier: Modifier = Modifier,
+    size: Dp = 44.dp, ring: Dp = 32.dp, icon: Dp = 18.dp, tint: Color = Color.White, outline: Color = tint, fill: Color = CardFill,
+) {
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onTry(it) }
     val isListening = trying == Trying.LISTENING
-    val color by animateColorAsState(gradeColor(trying) ?: if (isListening) Listening else Color.White, label = "grade")
+    val color by animateColorAsState(gradeColor(trying) ?: if (isListening) Listening else tint, label = "grade")
     val result = gradeText(trying)?.let { stringResource(it) }
     Box(
-        modifier.size(44.dp).clip(CircleShape)
+        modifier.size(size).clip(CircleShape)
             .clickable(enabled = trying != Trying.CHECKING, role = Role.Button) { if (isListening) onTry(true) else ask.launch("android.permission.RECORD_AUDIO") }
             .semantics { if (result != null) { stateDescription = result; liveRegion = LiveRegionMode.Polite } },
         Alignment.Center,
     ) {
         if (isListening) {
             val wave by rememberInfiniteTransition(label = "listening").animateFloat(0f, 1f, infiniteRepeatable(tween(900)), label = "wave")
-            Box(Modifier.size(32.dp).graphicsLayer { scaleX = 1f + 0.35f * wave; scaleY = scaleX; alpha = 1f - wave }.background(Listening, CircleShape))
+            Box(Modifier.size(ring).graphicsLayer { scaleX = 1f + 0.35f * wave; scaleY = scaleX; alpha = 1f - wave }.background(Listening, CircleShape))
         }
         if (trying == Trying.CHECKING) {
-            CircularProgressIndicator(Modifier.size(32.dp), color = Color.White, strokeWidth = 2.5.dp)
+            CircularProgressIndicator(Modifier.size(ring), color = tint, strokeWidth = 2.5.dp)
         } else {
-            Box(Modifier.size(32.dp).background(CardFill, CircleShape).border(if (result == null && !isListening) 1.5.dp else 3.dp, color, CircleShape))
+            val isIdle = result == null && !isListening
+            Box(Modifier.size(ring).background(fill, CircleShape).border(if (isIdle) 1.5.dp else 3.dp, if (isIdle) outline else color, CircleShape))
         }
-        Icon(painterResource(R.drawable.ic_mic), stringResource(if (isListening) R.string.try_stop else R.string.try_saying), Modifier.size(18.dp), color)
+        Icon(painterResource(R.drawable.ic_mic), stringResource(if (isListening) R.string.try_stop else R.string.try_saying), Modifier.size(icon), color)
     }
 }
 
